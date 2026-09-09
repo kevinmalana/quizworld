@@ -4,6 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { GameNotice } from "./GameNotice";
 import { TeamLeaderboard } from "./TeamLeaderboard";
+import { formatAccuracy } from "@/lib/game/game-analytics";
 import type { GamePlayer } from "@/lib/game/session-normalizers";
 import type { Team } from "./TeamScoreBar";
 import { buildScoreShareText } from "@/lib/game/score-sharing";
@@ -189,7 +190,7 @@ export function GameFinishedPanel({
                     ))}
                   </span>
                   <span className="game-final-score">
-                    {playerCorrectCounts[player.id] ?? 0}/{totalQuestions} ✓ · {(player.score ?? 0).toLocaleString()} pts
+                    {formatAccuracy(playerCorrectCounts[player.id], totalQuestions)}{(player.score ?? 0).toLocaleString()} pts
                   </span>
                 </div>
               );
