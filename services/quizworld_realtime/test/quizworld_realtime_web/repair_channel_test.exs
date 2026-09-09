@@ -14,6 +14,12 @@ defmodule QuizworldRealtimeWeb.RepairChannelTest do
     test "#{mode}: channel vote/reveal/finish/reconnect keeps poll neutral and final accuracy private" do
       pin = "R" <> Integer.to_string(System.unique_integer([:positive]))
 
+      on_exit(fn ->
+        for {pid, _} <- Registry.lookup(QuizworldRealtime.GameRegistry, pin) do
+          DynamicSupervisor.terminate_child(QuizworldRealtime.GameSupervisor, pid)
+        end
+      end)
+
       {:ok, _, host_token} =
         Games.create_session(%{
           "pin" => pin,
@@ -93,6 +99,35 @@ defmodule QuizworldRealtimeWeb.RepairChannelTest do
 
       assert restored.correct_counts == %{id => 1}
       refute Map.has_key?(restored, :question_history)
+
+      # Real finished host join -> public HTTP fallback -> authenticated rejoin.
+      {:ok, %{session: host_finished}, host_socket} =
+        UserSocket
+        |> socket("finished-host", %{})
+        |> subscribe_and_join(GameChannel, "game:" <> pin, %{"host_token" => host_token})
+
+      assert host_finished.correct_counts == %{id => 1, other_id => 1}
+      assert length(host_finished.question_history) == 2
+      Process.unlink(host_socket.channel_pid)
+      close(host_socket)
+
+      conn = Phoenix.ConnTest.build_conn()
+      conn = Phoenix.ConnTest.dispatch(conn, @endpoint, :get, "/api/sessions/" <> pin)
+      public = Phoenix.ConnTest.json_response(conn, 200)["session"]
+      assert public["status"] == "finished"
+      assert public["scored_question_count"] == 1
+      refute Map.has_key?(public, "correct_counts")
+      refute Map.has_key?(public, "question_history")
+      refute Map.has_key?(public, "current_answers")
+
+      {:ok, %{session: host_restored}, _} =
+        UserSocket
+        |> socket("reconnected-host", %{})
+        |> subscribe_and_join(GameChannel, "game:" <> pin, %{"host_token" => host_token})
+
+      assert host_restored.correct_counts == host_finished.correct_counts
+      assert host_restored.question_history == host_finished.question_history
+      assert host_restored.updated_at == host_finished.updated_at
     end
   end
 end

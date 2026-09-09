@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { NextRequest } from "next/server";
 import { checkRateLimit } from "./rate-limit";
 
-const summary = { game_mode: "classic", total_players: 2, total_questions: 1, avg_score: 900, avg_accuracy: 100,
+const summary = { aggregates_available: true, game_mode: "classic", total_players: 2, total_questions: 1, avg_score: 900, avg_accuracy: 100,
   leaderboard: [{ nickname: "PRIVATE CHILD", score: 1000, correct: 1 }], question_stats: [{ text: "Capital?", correct_pct: 100, avg_time: 1 }], eliminated: [], teams: [] };
 const request = (gameData: unknown = summary, origin = "https://quizworld.local") => new NextRequest("https://quizworld.local/api/ai-game-insights", { method: "POST", headers: { origin, "Content-Type": "application/json" }, body: JSON.stringify({ gameData }) });
 

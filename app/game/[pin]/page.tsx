@@ -70,6 +70,8 @@ import {
   sortLeaderboard,
 } from "@/lib/game/game-analytics";
 
+import { buildGameInsightsData } from "@/lib/game/game-insights-data";
+
 export default function GamePage() {
   const params = useParams();
   const router = useRouter();
@@ -577,32 +579,10 @@ export default function GamePage() {
   // AI post-game summary
   const generateAiSummary = useCallback(async () => {
     if (aiSummary || aiSummaryLoading) return;
+    const gameData = buildGameInsightsData(sessionRef.current, isHost);
+    if (!gameData) return;
     setAiSummaryLoading(true);
     try {
-      const totalAnswers = players.length > 0
-        ? players.reduce((s, p) => s + (playerCorrectCounts[p.id] ?? 0), 0)
-        : 0;
-      const avgAccuracy = players.length > 0 && scoredQuestions > 0
-        ? Math.round(totalAnswers / (players.length * scoredQuestions) * 100)
-        : 0;
-      const teamList = Object.values(teams).sort((a, b) => b.score - a.score);
-      const gameData = {
-        game_mode: gameMode,
-        quiz_title: (session as any)?.quiz?.title || "Quiz",
-        total_players: players.length,
-        total_questions: scoredQuestions,
-        avg_score: players.length > 0 ? Math.round(players.reduce((s, p) => s + (p.score ?? 0), 0) / players.length) : 0,
-        avg_accuracy: avgAccuracy,
-        leaderboard: leaderboard.slice(0, 5).map(p => ({ nickname: p.nickname, score: p.score ?? 0, correct: playerCorrectCounts[p.id] ?? 0 })),
-        question_stats: questionHistory.filter(qh => qh.question_type !== "poll").map(qh => ({
-          text: qh.text,
-          correct_pct: qh.responses?.length ? Math.round(qh.responses.filter(r => r.is_correct).length / qh.responses.length * 100) : 0,
-          avg_time: qh.responses?.length ? Math.round(qh.responses.reduce((s, r) => s + r.response_time_ms, 0) / qh.responses.length / 100) / 10 : 0,
-        })),
-        // Game mode specific
-        eliminated: gameMode === "survival" ? eliminated : [],
-        teams: gameMode === "team" ? teamList.map(t => ({ name: t.name, emoji: t.emoji, score: t.score })) : [],
-      };
       const res = await fetch("/api/ai-game-insights", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -615,7 +595,7 @@ export default function GamePage() {
       setAiSummary("Could not generate AI summary.");
     }
     setAiSummaryLoading(false);
-  }, [aiSummary, aiSummaryLoading, session, players, scoredQuestions, leaderboard, playerCorrectCounts, questionHistory, gameMode, eliminated, teams]);
+  }, [aiSummary, aiSummaryLoading, isHost]);
 
   const currentPlayer = playerSession?.playerId
     ? players.find((player) => player.id === playerSession.playerId) ?? null
