@@ -61,7 +61,13 @@ defmodule QuizworldRealtime.RecoveryBoundaryTest do
     {:ok, _, token, player} = Games.join_player(ctx.pin, %{"nickname" => "Answerer"})
     {:ok, _, _, _} = Games.join_player(ctx.pin, %{"nickname" => "Pending"})
     {:ok, _} = Games.start_game(ctx.pin, ctx.host)
-    pid = actor(ctx.pin)
+    # This test deliberately injects an abnormal exit reason. Give it a real,
+    # registered actor outside the shared supervisor's restart budget so fault
+    # cases in other modules cannot shut down one another's application.
+    {:ok, stored_before} = TestGameStore.fetch_game(ctx.pin)
+    :ok = DynamicSupervisor.terminate_child(QuizworldRealtime.GameSupervisor, actor(ctx.pin))
+    {:ok, pid} = GameServer.start_link(stored_before)
+    Process.unlink(pid)
     :ok = :sys.suspend(pid)
     caller = Task.async(fn -> Games.submit_answer(ctx.pin, player, token, "a", 0) end)
     wait_for_call(pid, 200)
