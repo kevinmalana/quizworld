@@ -20,10 +20,7 @@ defmodule QuizworldRealtime.Games do
   end
 
   def authorized_snapshot(pin, credentials) do
-    with {:ok, role} <- call_or_restore(pin, fn -> GameServer.authorize(pin, credentials) end),
-         snapshot <- call_or_restore(pin, fn -> GameServer.snapshot(pin, role) end) do
-      {:ok, snapshot, role}
-    end
+    call_or_restore(pin, fn -> GameServer.authorized_snapshot(pin, credentials) end)
   end
 
   def snapshot_for_role(pin, role) do
@@ -138,7 +135,11 @@ defmodule QuizworldRealtime.Games do
   defp safe_call(callback) do
     callback.()
   catch
-    :exit, _ -> {:error, :not_found}
+    # A timeout does not cancel a GenServer request. Replaying it can execute a
+    # command twice, and attempting recovery can overwrite a live room's store.
+    :exit, {:timeout, {GenServer, :call, _}} -> {:error, :timeout}
+    :exit, {:noproc, {GenServer, :call, _}} -> {:error, :not_found}
+    :exit, _ -> {:error, :unavailable}
   end
 
   defp call_or_restore(pin, callback) do
