@@ -1,5 +1,12 @@
 import {test, expect} from '@playwright/test';
 
+test('local font loading keeps mobile entry within the layout-shift budget',async({page})=>{
+ await page.setViewportSize({width:390,height:960});
+ await page.addInitScript(()=>{let cls=0;new PerformanceObserver(list=>{for(const entry of list.getEntries() as (PerformanceEntry & {hadRecentInput:boolean;value:number})[]){if(!entry.hadRecentInput)cls+=entry.value;}Object.assign(window,{layoutShift:cls});}).observe({type:'layout-shift',buffered:true});});
+ await page.goto('/',{waitUntil:'networkidle'});await expect(page.locator('body')).toHaveCSS('font-family',/DM Sans/);
+ expect(await page.evaluate(()=>(window as Window & {layoutShift?:number}).layoutShift??0)).toBeLessThanOrEqual(.1);
+});
+
 test('desktop quiz detail gives its real title room to read',async({page})=>{
  await page.setViewportSize({width:1440,height:1000});await page.goto('/explore');
  await page.locator('.explore-quiz-title a').first().click();

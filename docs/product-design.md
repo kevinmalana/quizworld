@@ -4,7 +4,7 @@ QuizWorld is for people bringing a group together around a quiz: friends, classe
 
 ## Visual language: World Stage
 
-Cool paper for choosing and reading, ink navy for the shared game, lime for consequential actions and acknowledged selections. Locally hosted Bricolage Grotesque provides display hierarchy; DM Sans carries controls and reading text. Their OFL notices are in `public/fonts/`. No third-party font request is required.
+Cool paper for choosing and reading, ink navy for the shared game, lime for consequential actions and acknowledged selections. Locally hosted Bricolage Grotesque provides display hierarchy; DM Sans carries controls and reading text. Their OFL notices are in `public/fonts/`. No third-party font request is required. Both faces are preloaded; `font-display: optional` keeps a slow first visit on readable system fallbacks rather than shifting the PIN/hero after paint.
 
 The design borrows **interaction priorities**, not content or assets, from documented [Mentimeter joining](https://www.mentimeter.com/features/live-polling), [Wayground participation](https://wayground.com/), and [Kahoot hosting](https://kahoot.com/): make entry obvious, distinguish presenter/player authority, and give the actual question more space than the surrounding chrome. The homepage SVG is original and illustrates the application's gather → play → reveal phases. It is an explanation, not an invented live room or a quiz with fake players/scores.
 
