@@ -1678,6 +1678,7 @@ body.qw-present-live-route main {
 }
 
 .host-launch-btn--header {
+  display: none;
   flex-shrink: 0;
 }
 
@@ -1908,18 +1909,13 @@ body.qw-present-live-route main {
 }
 
 @media (min-width: 769px) {
-  .host-launch-bar {
-    position: static;
-    background: none;
-    border-top: none;
-    box-shadow: none;
-    padding: 1.5rem 0 0;
-    max-width: none;
-  }
+  .host-launch-bar { display: none; }
+  .host-launch-btn--header { display: inline-flex; }
 }
 
 @media (max-width: 480px) {
-  .host-selected-inner { padding: 0.875rem; gap: 0.75rem; }
+  .host-selected-inner { display: grid; grid-template-columns: 3rem minmax(0,1fr); padding: 0.875rem; gap: 0.75rem; align-items: start; }
+  .host-selected-inner > button { grid-column: 2; justify-self: start; }
   .host-quiz-card { padding: 0.75rem; }
   .host-quiz-card__emoji { width: 2.25rem; height: 2.25rem; font-size: 1.4rem; }
 }
@@ -1978,6 +1974,8 @@ body.qw-present-live-route main {
 
 .host-mode-btn__header {
   display: flex;
+  flex-wrap: wrap;
+  min-width: 0;
   align-items: center;
   gap: 0.5rem;
 }

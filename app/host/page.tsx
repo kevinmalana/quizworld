@@ -506,7 +506,7 @@ function HostPageContent() {
             disabled={launching}
             className="btn btn-primary btn-lg btn-full"
           >
-            {launching ? "Starting game..." : `Launch "${selectedQuiz.title}" ${gameMode === "survival" ? "💀" : gameMode === "team" ? "👥" : "🚀"}`}
+            {launching ? "Opening lobby..." : `Launch lobby ${gameMode === "survival" ? "💀" : gameMode === "team" ? "👥" : "🚀"}`}
           </button>
           {launching && <p className="host-launch-hint">Setting up live lobby...</p>}
         </div>

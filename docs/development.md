@@ -32,7 +32,7 @@ Focused browser checks against a **running candidate build**:
 ```sh
 BASE_URL=http://127.0.0.1:3000 npx playwright test \
   e2e/play-studio.spec.ts e2e/warm-ui.spec.ts \
-  e2e/warm-lobby-layout.spec.ts e2e/join-input.spec.ts
+  e2e/warm-lobby-layout.spec.ts e2e/join-input.spec.ts e2e/host-layout.spec.ts
 ```
 
 The older `warm-*` test names retain useful PIN/search/QR regressions; they no longer load the deleted skin. `warm-lobby-layout` renders the real component via a separate `node --import tsx` process because Playwright's JSX transform is not React SSR. It is a layout check, **not multiplayer proof**.
