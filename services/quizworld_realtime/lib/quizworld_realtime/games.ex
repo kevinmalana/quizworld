@@ -173,7 +173,9 @@ defmodule QuizworldRealtime.Games do
     with {:ok, stored_game} <- GameStore.backend().fetch_game(pin) do
       recovery_ref = %{
         "pin" => stored_game.pin,
-        "instance_id" => Map.get(stored_game, :instance_id),
+        # Propose without writing: only the winning owner adopts a legacy ID.
+        # Its persisted ID must match these immutable supervisor restart args.
+        "instance_id" => Map.get(stored_game, :instance_id) || instance_id(),
         "restore_only" => true
       }
 

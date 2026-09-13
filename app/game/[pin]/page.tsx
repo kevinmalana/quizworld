@@ -62,6 +62,7 @@ import {
 } from "@/lib/game/session-normalizers";
 import { useGameAudio } from "@/lib/game/use-game-audio";
 import { usePhoenixGameChannel } from "@/lib/game/use-phoenix-game-channel";
+import { useRequestEpoch } from "@/lib/game/use-request-epoch";
 import { executePhoenixGameCommand } from "@/lib/game/command-transport";
 import { shouldShowGameReconnectNotice } from "@/lib/game/reconnect-notice";
 import {
@@ -156,9 +157,7 @@ export default function GamePage() {
       ? { player_id: playerSession.playerId, player_token: playerSession.playerToken }
       : {}),
   }), [hostSession?.hostToken, playerSession?.playerId, playerSession?.playerToken]);
-  const readIdentity = `${pin}:${JSON.stringify(gameChannelJoinPayload)}`;
-  const readIdentityRef = useRef(readIdentity);
-  readIdentityRef.current = readIdentity;
+  const {captureRequestGuard, beginCommand, invalidateRequests} = useRequestEpoch(`${pin}:${JSON.stringify(gameChannelJoinPayload)}`);
 
   const applySessionSnapshot = useCallback(
     (
@@ -198,6 +197,11 @@ export default function GamePage() {
 
       const sameRound = sessionRef.current?.game_instance_id === normalizedSession.game_instance_id &&
         sessionRef.current?.current_question_index === normalizedSession.current_question_index;
+      if (!sameRound || sessionRef.current?.status !== normalizedSession.status) {
+        invalidateRequests();
+        setSubmittingAnswer(false);
+        revealRequestLock.current = false;
+      }
       const hasPrivateAnswers = Object.hasOwn(rawSession, "current_answers");
       setSession(normalizedSession as Record<string, unknown>);
       sessionRef.current = normalizedSession as Record<string, unknown>;
@@ -219,20 +223,20 @@ export default function GamePage() {
       setLoading(false);
       phaseTransitionLock.current = false;
     },
-    [playerSession?.playerId]
+    [invalidateRequests, playerSession?.playerId]
   );
 
   const loadSession = useCallback(async () => {
     if (isPhoenixGameEngine) {
       if (!playerSessionReady) return;
-      const requestIdentity = readIdentity;
+      const isCurrentRequest = captureRequestGuard();
       const sessionAtRequestStart = sessionRef.current;
       try {
         const credentialed = Object.keys(gameChannelJoinPayload).length > 0;
         const response = credentialed
           ? await reconnectPhoenixSession(pin, gameChannelJoinPayload)
           : await fetchPhoenixSession(pin);
-        if (requestIdentity !== readIdentityRef.current || !response.session) return;
+        if (!isCurrentRequest() || !response.session) return;
         if (sessionAtRequestStart?.game_instance_id && sessionAtRequestStart.game_instance_id !== response.session.game_instance_id) {
           setNotice("This PIN now belongs to a different game. Rejoin from the PIN screen.");
           return;
@@ -243,7 +247,7 @@ export default function GamePage() {
         setNotice(null);
         return;
       } catch (readError) {
-        if (requestIdentity !== readIdentityRef.current) return;
+        if (!isCurrentRequest()) return;
         if (shouldDiscardPlayerSession(readError) || (readError as {reason?:string}).reason === "invalid_token") {
           clearPlayerSession(pin); setPlayerSession(null);
           clearHostSession(pin); setHostSession(null);
@@ -314,7 +318,7 @@ export default function GamePage() {
       nextAnswers,
       { allowEqual: true }
     );
-  }, [applySessionSnapshot, pin, playerSessionReady, readIdentity, gameChannelJoinPayload]);
+  }, [applySessionSnapshot, captureRequestGuard, pin, playerSessionReady, gameChannelJoinPayload]);
 
   const revealCurrentQuestion = useCallback(async () => {
     if (!isHost || !session || commandUnknown) return false;
@@ -322,6 +326,7 @@ export default function GamePage() {
     if (revealRequestLock.current) return true;
 
     revealRequestLock.current = true;
+    const isCurrentCommand = beginCommand();
 
     try {
       if (isPhoenixGameEngine) {
@@ -330,6 +335,7 @@ export default function GamePage() {
         }
 
         const response = await revealPhoenixSession(pin, hostSession.hostToken) as { session?: Record<string, unknown> };
+        if (!isCurrentCommand()) return false;
         if (response?.session) applySessionSnapshot(response.session);
       } else {
         const { error: revealError } = await supabase.rpc("reveal_current_question", {
@@ -345,6 +351,7 @@ export default function GamePage() {
 
       return true;
     } catch (revealError) {
+      if (!isCurrentCommand()) return false;
       const msg = (revealError as Error)?.message ?? "";
       if (msg === "This action is not allowed right now.") {
         return true;
@@ -355,9 +362,9 @@ export default function GamePage() {
       await loadSession();
       return false;
     } finally {
-      revealRequestLock.current = false;
+      if (isCurrentCommand()) revealRequestLock.current = false;
     }
-  }, [applySessionSnapshot, commandUnknown, gameStatus, hostSession?.hostToken, isHost, loadSession, pin, session]);
+  }, [applySessionSnapshot, beginCommand, commandUnknown, gameStatus, hostSession?.hostToken, isHost, loadSession, pin, session]);
 
   useEffect(() => {
     loadSession();
@@ -534,13 +541,17 @@ export default function GamePage() {
     phaseTransitionLock.current = true;
 
     void (async () => {
-      const scored = await revealCurrentQuestion();
+      const reveal = revealCurrentQuestion();
+      const isCurrentRequest = captureRequestGuard();
+      const scored = await reveal;
+      if (!isCurrentRequest()) return;
       if (!scored) {
         phaseTransitionLock.current = false;
         return;
       }
     })();
   }, [
+    captureRequestGuard,
     currentAnswers.length,
     currentQuestion,
     gameStatus,
@@ -637,6 +648,7 @@ export default function GamePage() {
       return;
     }
 
+    const isCurrentCommand = beginCommand();
     try {
       if (isPhoenixGameEngine) {
         if (!hostSession?.hostToken) {
@@ -651,6 +663,7 @@ export default function GamePage() {
           sendSocketCommand: sendPhoenixCommand,
           sendRestCommand: () => startPhoenixSession(pin, hostSession.hostToken),
         });
+        if (!isCurrentCommand()) return;
         if (response?.session) applySessionSnapshot(response.session);
       } else {
         const { error: startError } = await supabase.rpc("start_game_session", {
@@ -664,6 +677,7 @@ export default function GamePage() {
         await loadSession();
       }
     } catch (startError) {
+      if (!isCurrentCommand()) return;
       const msg = (startError as Error)?.message ?? "";
       console.error("Error starting game:", startError);
       if (msg === "Only the host can perform this action." || msg === "Host session is invalid.") {
@@ -681,6 +695,7 @@ export default function GamePage() {
   const markReady = async () => {
     if (!playerSession?.playerId || !playerSession.playerToken || gameStatus !== "waiting") return;
 
+    const isCurrentCommand = beginCommand();
     try {
       const payload = {
         player_id: playerSession.playerId,
@@ -693,8 +708,10 @@ export default function GamePage() {
         sendSocketCommand: sendPhoenixCommand,
         sendRestCommand: () => readyPhoenixSession(pin, payload),
       });
+      if (!isCurrentCommand()) return;
       if (response.session) applySessionSnapshot(response.session);
     } catch (readyError) {
+      if (!isCurrentCommand()) return;
       console.error("Error marking player ready:", readyError);
       setNotice("Could not update your ready status. Please try again.");
     }
@@ -714,6 +731,7 @@ export default function GamePage() {
     const currentIndex = (session as { current_question_index?: number })?.current_question_index ?? 0;
     const isLastQuestion = currentIndex >= questions.length - 1;
 
+    const isCurrentCommand = beginCommand();
     try {
       if (isPhoenixGameEngine) {
         if (!hostSession?.hostToken) {
@@ -728,6 +746,7 @@ export default function GamePage() {
           sendSocketCommand: sendPhoenixCommand,
           sendRestCommand: () => advancePhoenixSession(pin, hostSession.hostToken),
         });
+        if (!isCurrentCommand()) return;
         if (response?.session) applySessionSnapshot(response.session);
       } else {
         if (isLastQuestion) {
@@ -746,6 +765,7 @@ export default function GamePage() {
         await loadSession();
       }
     } catch (advanceError) {
+      if (!isCurrentCommand()) return;
       const msg = (advanceError as Error)?.message ?? "";
       console.error("Error advancing game:", advanceError);
       if (msg === "Only the host can perform this action." || msg === "Host session is invalid.") {
@@ -775,6 +795,7 @@ export default function GamePage() {
     }
 
     setSubmittingAnswer(true);
+    const isCurrentCommand = beginCommand();
     setNotice(null);
     setSelectedAnswer(answer.id);
 
@@ -802,6 +823,7 @@ export default function GamePage() {
           sendSocketCommand: sendPhoenixCommand,
           sendRestCommand: () => answerPhoenixSession(pin, payload),
         });
+        if (!isCurrentCommand()) return;
         if (response?.session) applySessionSnapshot(response.session);
       } else {
         const { error: answerError } = await supabase.rpc("submit_player_answer", {
@@ -817,9 +839,8 @@ export default function GamePage() {
 
         await loadSession();
       }
-
-      setSubmittingAnswer(false);
     } catch (answerError) {
+      if (!isCurrentCommand()) return;
       const msg = (answerError as { message?: string; code?: string })?.message ?? "";
       const code = (answerError as { code?: string })?.code ?? "";
       console.error("Error submitting answer:", answerError);
@@ -836,8 +857,8 @@ export default function GamePage() {
         setNotice("Your answer is not confirmed. Checking game status without resubmitting.");
       }
       await loadSession();
-      setSubmittingAnswer(false);
-      return;
+    } finally {
+      if (isCurrentCommand()) setSubmittingAnswer(false);
     }
   };
 

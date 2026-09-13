@@ -111,7 +111,7 @@ PubSub publications:
 - Active answer submissions publish only to the host topic. The answering player receives its own acknowledgment.
 - Host channels ignore the public update; player channels ignore public reveal/finished updates and consume their private result update.
 
-These topics are scoped by **PIN**, not game instance. Atomic snapshot authorization does not solve old channels retaining subscriptions after a PIN is reused; see [AUDIT.md](AUDIT.md).
+These topics remain scoped by **PIN**, not game instance. Atomic initial snapshot authorization alone was insufficient when old channels retained subscriptions after PIN reuse (see the historical [AUDIT.md](AUDIT.md)). Channels now reject publications with absent or mismatched instance metadata, and command replies reauthorize the joined credentials against the same instance before returning private data.
 
 ## Recovery and durability limits
 

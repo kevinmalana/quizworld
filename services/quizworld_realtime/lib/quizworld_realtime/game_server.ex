@@ -81,8 +81,8 @@ defmodule QuizworldRealtime.GameServer do
         init(game)
 
       {:ok, %Game{} = game} when not is_map_key(game, :instance_id) or is_nil(game.instance_id) ->
-        if Map.get(attrs, "restore_only", false) and is_nil(instance_id),
-          do: init(game),
+        if Map.get(attrs, "restore_only", false) and is_binary(instance_id),
+          do: init(Map.put(game, :instance_id, instance_id)),
           else: {:stop, :not_found}
 
       _ ->
