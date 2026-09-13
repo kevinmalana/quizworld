@@ -144,7 +144,9 @@ export default async function QuizDetailPage({ params }: PageProps) {
     <div className="container quiz-detail-container">
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+        // JSON escaping alone does not protect HTML script raw text. Escape every
+        // '<' so quiz content cannot terminate the element; JSON.parse restores it.
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd).replace(/</g, "\\u003c") }}
       />
       {/* Back link */}
       <Link
