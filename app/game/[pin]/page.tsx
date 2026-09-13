@@ -879,7 +879,7 @@ export default function GamePage() {
         <GameNotice notice={notice} />
         <GameProgressBar currentIndex={currentIndex} totalQuestions={totalQuestions} />
 
-        <div key={questionKey} className="card game-question-card game-question-enter">
+        <div key={questionKey} className="card game-question-card game-question-card--active game-question-enter">
           <div className="game-question-header">
             <span className="game-question-label">
               {currentQuestionIndexLabel(session)}
@@ -935,6 +935,7 @@ export default function GamePage() {
             currentQuestion={currentQuestion}
             selectedAnswer={selectedAnswer}
             submittingAnswer={submittingAnswer}
+            answerAccepted={currentAnswers.some(answer => answer.player_id === currentPlayer?.id)}
             timeLeft={timeLeft}
             myTeam={myTeamId && teams[myTeamId] ? teams[myTeamId] : null}
             onSubmit={(answer) => void submitAnswer(answer)}
