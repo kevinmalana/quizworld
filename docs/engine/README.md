@@ -36,12 +36,14 @@ HTTP SessionController / Phoenix GameChannel / GameLive
 |---|---|
 | Successful domain operation | Existing success tuple/snapshot |
 | Domain rejection | Existing `{:error, reason}`; no recovery |
-| `GenServer.call` lookup reports `:noproc` | Attempt existing store recovery once, then call once |
+| Registry lookup finds no actor (or an already dead PID before dispatch) | Attempt read-only store recovery once, resolve the owning PID, then call that exact PID once |
 | `GenServer.call` times out | `{:error, :timeout}`; **no restore and no replay** |
-| Actor exits during call / other exit | `{:error, :unavailable}`; **no replay** |
+| Actor exits during call / other exit, including `:noproc` | `{:error, :unavailable}`; **no replay** |
 | No stored game for a genuinely missing actor | `{:error, :not_found}` |
 
-Timeout is **not cancellation**. The queued request may subsequently lock an answer. Reconcile through a credentialed snapshot/reconnect, rather than inferring rejection or blindly issuing the mutation again. This change does not introduce command IDs, cross-transport exactly-once delivery, cancellation or durable acknowledgments. Existing JSON snapshot fields are unchanged. The current transports stringify new error atoms; their more specific HTTP status/error wording is a follow-up.
+Timeout is **not cancellation**. The queued request may subsequently lock an answer. The browser reconciles using the credentialed reconnect endpoint, preserving composed host/player authority and same-revision own-answer evidence. If that read fails, the game remains visible and Check game status retries only the read. Socket/REST command errors retain structured reasons; public HTTP read timeout/unavailable are 504/503 (action/reconnect failures retain their 422 compatibility status). There are no command IDs, cross-transport exactly-once delivery, cancellation or durable acknowledgments.
+
+Snapshots add the nonsecret `game_instance_id`. Channels bind to the atomically authorized instance, reject replacement-instance publications, and reauthorize command reply snapshots with credentials rather than cached roles. This prevents a prior host channel receiving a later room's private answers when a PIN is reused. It does not add expected-question fencing to every mutation.
 
 `GameServer.snapshot(pin, role)` and `Games.snapshot_for_role(pin, role)` remain **trusted internal interfaces**, not authorization checks. Do not expose caller-selected roles through an HTTP/Channel parameter.
 
@@ -115,8 +117,9 @@ These topics are scoped by **PIN**, not game instance. Atomic snapshot authoriza
 
 - A transiently supervised actor restarts after abnormal exits, not ordinary cleanup. Registry uniqueness is per node, not a cluster-wide ownership lease.
 - Child startup attributes carry an instance ID. Recovery references fetch the latest stored game rather than keeping a stale full game in a supervisor child spec.
+- Restore callers do not write the store. Only the Registry-owning actor upgrades legacy instance IDs and persists recovered state; a lagging restore cannot roll back a newer actor's acknowledged roster.
 - Stored active games preserve the original question start. Timer references are cleared for production persistence; in-flight result sync becomes pending. TestGameStore is in-memory and does not model Redis serialization, TTL or failure.
-- Waiting inactivity cleanup is two hours; active/reveal cleanup one hour; finished cleanup fifteen minutes. Transitions reset cleanup timers. Finished games with sync not succeeded postpone cleanup.
+- Waiting inactivity cleanup is two hours; active/reveal cleanup one hour; finished cleanup fifteen minutes. Transitions reset cleanup timers. Timer-reference fencing ignores already-delivered canceled cleanup events. Finished games with sync not succeeded postpone cleanup.
 - Redis records use a six-hour TTL refreshed by writes. This is bounded recovery, not a permanent event journal. A sufficiently long downtime can lose even pending report state.
 - `StateStore` currently returns `:ok` if Redis is absent, ignores Redis write failures, and rescues some errors as success. `fetch_game` also collapses transport/decode failures to `:not_found`. This refactor does **not** fix store-level error classification.
 - On ordinary child restart, missing/mismatched stored state can cause initialization from creation attributes (fresh credentials/empty roster). Restore-only references fail instead. No production failover guarantee is made.

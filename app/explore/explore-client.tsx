@@ -16,6 +16,7 @@ const CATEGORY_LIST = ["All", ...new Set(Object.keys(CATEGORY_COLORS).map(canoni
 const PAGE_SIZE = 24;
 
 type SortMode = "popular" | "newest" | "az" | "za";
+type FailedCatalogRequest = { append: boolean; options: Parameters<typeof fetchCatalogPage>[1] };
 
 const SORT_OPTIONS: { value: SortMode; label: string; icon: string }[] = [
   { value: "popular", label: "Most Played", icon: "🔥" },
@@ -316,6 +317,7 @@ function ExplorePageContent({
   const [loading, setLoading] = useState(!seededCatalog);
   const [loadingMore, setLoadingMore] = useState(false);
   const [fetchError, setFetchError] = useState<string | null>(null);
+  const [failedRequest, setFailedRequest] = useState<FailedCatalogRequest | null>(null);
   const [hasMore, setHasMore] = useState(Boolean(seededCatalog && seededCatalog.quizzes.length < seededCatalog.totalCount));
   const [totalCount, setTotalCount] = useState(seededCatalog?.totalCount ?? 0);
   const skipInitialFetchRef = useRef(Boolean(seededCatalog));
@@ -329,16 +331,20 @@ function ExplorePageContent({
   const [surpriseQuiz, setSurpriseQuiz] = useState<QuizWithCreator | null>(null);
   const [surprisePool, setSurprisePool] = useState<QuizWithCreator[]>([]);
 
-  async function fetchPage(append: boolean) {
+  async function fetchPage(append: boolean, retry?: FailedCatalogRequest) {
     const version = ++requestVersion.current;
+    const options = retry?.options ?? {
+      search: normalizedSearch, category: activeCategory, sort: sortMode,
+      loadedCount: append ? loadedCount.current : 0,
+      cursor: append ? catalogCursor.current : null, pageSize: PAGE_SIZE,
+    };
     if (append) setLoadingMore(true);
     else { setLoading(true); setLoadingMore(false); }
     setFetchError(null);
+    setFailedRequest(null);
     try {
-      const offset = append ? loadedCount.current : 0;
-      const result = await fetchCatalogPage(supabase, {
-        search: normalizedSearch, category: activeCategory, sort: sortMode, loadedCount: offset, cursor: append ? catalogCursor.current : null, pageSize: PAGE_SIZE,
-      });
+      const offset = options.loadedCount ?? 0;
+      const result = await fetchCatalogPage(supabase, options);
       if (version !== requestVersion.current) return;
       const batch = result.quizzes;
       let withCreator: QuizWithCreator[] = [];
@@ -382,7 +388,10 @@ function ExplorePageContent({
       setTotalCount(result.totalCount);
       setHasMore(result.hasMore);
     } catch {
-      if (version === requestVersion.current) setFetchError("Could not load the quiz catalog. Please try again.");
+      if (version === requestVersion.current) {
+        setFetchError("Could not load the quiz catalog. Please try again.");
+        setFailedRequest({append, options});
+      }
     } finally {
       if (version === requestVersion.current) { setLoading(false); setLoadingMore(false); }
     }
@@ -396,6 +405,8 @@ function ExplorePageContent({
     skipInitialFetchRef.current = false;
     // Invalidate old requests immediately, including delayed creator enrichment.
     ++requestVersion.current;
+    setFailedRequest(null);
+    setFetchError(null);
     setLoading(true);
     const timer = setTimeout(() => { void fetchPage(false); }, normalizedSearch ? 300 : 0);
     return () => { clearTimeout(timer); ++requestVersion.current; };
@@ -516,12 +527,12 @@ function ExplorePageContent({
             <div className="explore-status-icon">📡</div>
             <p className="font-600">Loading quizzes...</p>
           </div>
-        ) : fetchError ? (
+        ) : fetchError && !failedRequest?.append ? (
           <div className="explore-status-panel">
             <div className="explore-status-icon">⚠️</div>
             <h3 className="font-display explore-status-title">Could not load quizzes</h3>
             <p className="explore-status-text">{fetchError}</p>
-            <button onClick={() => window.location.reload()} className="btn btn-primary mt-sm">
+            <button onClick={() => void fetchPage(false, failedRequest ?? undefined)} className="btn btn-primary mt-sm">
               Retry
             </button>
           </div>
@@ -562,7 +573,13 @@ function ExplorePageContent({
                   <ExploreQuizCard key={q.id} quiz={q} />
                 ))}
               </div>
-              {hasMore && (
+              {failedRequest?.append && (
+                <div className="explore-load-more" role="status">
+                  <p>{fetchError}</p>
+                  <button className="btn btn-secondary" onClick={() => void fetchPage(true, failedRequest)}>Retry loading more</button>
+                </div>
+              )}
+              {hasMore && !failedRequest?.append && (
                 <div className="explore-load-more">
                   <button
                     onClick={handleLoadMore}

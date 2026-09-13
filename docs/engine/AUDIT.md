@@ -1,5 +1,7 @@
 # Engine audit: findings, decision and local evidence
 
+> Historical audit/load measurements below describe the original two-module candidate. Subsequent independent-review remediation adds instance-fenced channels and credentialed command replies, private browser reconciliation, read-only restore callers, cleanup timer references, and PID-pinned dispatch (including `:noproc` after dispatch). See `README.md` for current contracts. The load measurements were not rerun after those repairs and do not establish production capacity. Store failure masking, multi-node ownership, task watchdog and durable-report guarantees remain unresolved.
+
 Date: 2026-09-13. Source baseline: `d284a567c7b3f0c27518b2554d943b80c48a7191`. Scope is Phoenix live-game backend and engine documentation only. No frontend code, schemas, dependencies, production rooms, reports or credentials were changed. No deployment is authorized by this document.
 
 ## Operational truth

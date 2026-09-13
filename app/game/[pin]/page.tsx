@@ -89,6 +89,7 @@ export default function GamePage() {
   const [timeLeft, setTimeLeft] = useState(0);
   const [selectedAnswer, setSelectedAnswer] = useState<string | null>(null);
   const [submittingAnswer, setSubmittingAnswer] = useState(false);
+  const [commandUnknown, setCommandUnknown] = useState(false);
   const [answerFeedback, setAnswerFeedback] = useState<"correct" | "wrong" | null>(null);
   const [scorePop, setScorePop] = useState<number | null>(null);
   const [questionKey, setQuestionKey] = useState("");
@@ -149,6 +150,16 @@ export default function GamePage() {
     }
   }, [hostSession, pin, user?.id]);
 
+  const gameChannelJoinPayload = useMemo(() => ({
+    ...(hostSession?.hostToken ? { host_token: hostSession.hostToken } : {}),
+    ...(playerSession?.playerId && playerSession.playerToken
+      ? { player_id: playerSession.playerId, player_token: playerSession.playerToken }
+      : {}),
+  }), [hostSession?.hostToken, playerSession?.playerId, playerSession?.playerToken]);
+  const readIdentity = `${pin}:${JSON.stringify(gameChannelJoinPayload)}`;
+  const readIdentityRef = useRef(readIdentity);
+  readIdentityRef.current = readIdentity;
+
   const applySessionSnapshot = useCallback(
     (
       rawSession: Record<string, unknown>,
@@ -185,6 +196,9 @@ export default function GamePage() {
           ? (normalizedSession.current_answers as typeof currentAnswers) ?? []
           : []);
 
+      const sameRound = sessionRef.current?.game_instance_id === normalizedSession.game_instance_id &&
+        sessionRef.current?.current_question_index === normalizedSession.current_question_index;
+      const hasPrivateAnswers = Object.hasOwn(rawSession, "current_answers");
       setSession(normalizedSession as Record<string, unknown>);
       sessionRef.current = normalizedSession as Record<string, unknown>;
       setPlayers(nextPlayers);
@@ -193,12 +207,13 @@ export default function GamePage() {
       setCurrentQuestion(nextQuestion);
       setQuestionKey(nextQuestion?.id ?? "");
       setQuestionHistory((normalizedSession.question_history as typeof questionHistory) ?? []);
-      setSelectedAnswer(
+      setSelectedAnswer(previous => !hasPrivateAnswers && sameRound && rawSession.status === "active" ? previous :
         playerSession?.playerId
           ? nextAnswers.find((answer) => answer.player_id === playerSession.playerId)?.answer_id ??
               null
           : null
       );
+      if (hasPrivateAnswers || !sameRound || rawSession.status !== "active") setCommandUnknown(false);
       setTimeLeft(getTimeLeft(nextQuestion, (normalizedSession.question_started_at as string) ?? null));
       setError(null);
       setLoading(false);
@@ -209,14 +224,35 @@ export default function GamePage() {
 
   const loadSession = useCallback(async () => {
     if (isPhoenixGameEngine) {
+      if (!playerSessionReady) return;
+      const requestIdentity = readIdentity;
+      const sessionAtRequestStart = sessionRef.current;
       try {
-        const sessionAtRequestStart = sessionRef.current;
-        const response = await fetchPhoenixSession(pin) as { session: Record<string, unknown> };
+        const credentialed = Object.keys(gameChannelJoinPayload).length > 0;
+        const response = credentialed
+          ? await reconnectPhoenixSession(pin, gameChannelJoinPayload)
+          : await fetchPhoenixSession(pin);
+        if (requestIdentity !== readIdentityRef.current || !response.session) return;
+        if (sessionAtRequestStart?.game_instance_id && sessionAtRequestStart.game_instance_id !== response.session.game_instance_id) {
+          setNotice("This PIN now belongs to a different game. Rejoin from the PIN screen.");
+          return;
+        }
         if (!shouldApplyFallbackSnapshot(sessionRef.current, sessionAtRequestStart, response.session)) return;
         applySessionSnapshot(response.session, undefined, { allowEqual: true });
+        setCommandUnknown(false);
+        setNotice(null);
         return;
-      } catch (_error) {
-        setError("Game not found. Check the PIN.");
+      } catch (readError) {
+        if (requestIdentity !== readIdentityRef.current) return;
+        if (shouldDiscardPlayerSession(readError) || (readError as {reason?:string}).reason === "invalid_token") {
+          clearPlayerSession(pin); setPlayerSession(null);
+          clearHostSession(pin); setHostSession(null);
+          setNotice("Your game credentials expired. Rejoin from the PIN screen.");
+        } else if (sessionRef.current) {
+          setNotice("Game state is not confirmed. Check your connection, then check game status.");
+        } else {
+          setError((readError as Error).message === "Session not found" ? "Game not found. Check the PIN." : "Game service temporarily unavailable. Please reconnect.");
+        }
         setLoading(false);
         return;
       }
@@ -278,30 +314,10 @@ export default function GamePage() {
       nextAnswers,
       { allowEqual: true }
     );
-  }, [applySessionSnapshot, pin]);
-
-  useEffect(() => {
-    if (!isPhoenixGameEngine || !playerSessionReady || !playerSession) return;
-
-    reconnectPhoenixSession(pin, {
-      player_id: playerSession.playerId,
-      player_token: playerSession.playerToken,
-    })
-      .then((response: { session?: Record<string, unknown> }) => {
-        if (response?.session) {
-          applySessionSnapshot(response.session);
-        }
-      })
-      .catch((reconnectError) => {
-        if (shouldDiscardPlayerSession(reconnectError)) {
-          clearPlayerSession(pin);
-          setPlayerSession(null);
-        }
-      });
-  }, [pin, playerSession, playerSessionReady, applySessionSnapshot]);
+  }, [applySessionSnapshot, pin, playerSessionReady, readIdentity, gameChannelJoinPayload]);
 
   const revealCurrentQuestion = useCallback(async () => {
-    if (!isHost || !session) return false;
+    if (!isHost || !session || commandUnknown) return false;
     if (gameStatus !== "active") return true;
     if (revealRequestLock.current) return true;
 
@@ -334,12 +350,14 @@ export default function GamePage() {
         return true;
       }
       console.error("Error revealing question:", revealError);
-      setError("Could not score and reveal this round.");
+      setCommandUnknown(true);
+      setNotice("The reveal is not confirmed. Checking game status without resubmitting.");
+      await loadSession();
       return false;
     } finally {
       revealRequestLock.current = false;
     }
-  }, [applySessionSnapshot, gameStatus, hostSession?.hostToken, isHost, loadSession, pin, session]);
+  }, [applySessionSnapshot, commandUnknown, gameStatus, hostSession?.hostToken, isHost, loadSession, pin, session]);
 
   useEffect(() => {
     loadSession();
@@ -404,13 +422,6 @@ export default function GamePage() {
       void supabase.removeChannel(channel);
     };
   }, [(session as { id?: string })?.id, loadSession]);
-
-  const gameChannelJoinPayload = useMemo(() => ({
-    ...(hostSession?.hostToken ? { host_token: hostSession.hostToken } : {}),
-    ...(playerSession?.playerId && playerSession.playerToken
-      ? { player_id: playerSession.playerId, player_token: playerSession.playerToken }
-      : {}),
-  }), [hostSession?.hostToken, playerSession?.playerId, playerSession?.playerToken]);
 
   // Channel joins can restore role-private data at the same game revision.
   const applyChannelSnapshot = useCallback((snapshot: Record<string, unknown>, options?: { allowEqual?: boolean }) => {
@@ -617,6 +628,7 @@ export default function GamePage() {
   })) ?? [];
 
   const startGame = async () => {
+    if (commandUnknown) return;
     if (
       !isHost ||
       gameStatus !== "waiting" ||
@@ -659,7 +671,9 @@ export default function GamePage() {
         setHostSession(null);
         setError("Your host session expired. Return to host and launch the game again.");
       } else {
-        setError("Could not start the game.");
+        setCommandUnknown(true);
+        setNotice("Start is not confirmed. Checking game status without resubmitting.");
+        await loadSession();
       }
     }
   };
@@ -687,6 +701,7 @@ export default function GamePage() {
   };
 
   const goToNextQuestion = async () => {
+    if (commandUnknown) return;
     if (
       !isHost ||
       gameStatus !== "reveal" ||
@@ -738,7 +753,9 @@ export default function GamePage() {
         setHostSession(null);
         setError("Your host session expired. Return to host and relaunch the session.");
       } else {
-        setError("Could not move to the next question.");
+        setCommandUnknown(true);
+        setNotice("The next round is not confirmed. Checking game status without resubmitting.");
+        await loadSession();
       }
     }
   };
@@ -751,6 +768,7 @@ export default function GamePage() {
       !playerSession?.playerToken ||
       selectedAnswer ||
       submittingAnswer ||
+      commandUnknown ||
       timeLeft <= 0
     ) {
       return;
@@ -814,13 +832,20 @@ export default function GamePage() {
       } else if (msg === "Answer window has closed.") {
         setNotice("Time is up for this question.");
       } else {
-        setNotice("Could not submit your answer. Please try again.");
+        setCommandUnknown(true);
+        setNotice("Your answer is not confirmed. Checking game status without resubmitting.");
       }
       await loadSession();
       setSubmittingAnswer(false);
       return;
     }
   };
+
+  const reconciliationControl = commandUnknown ? (
+    <div className="game-notice">
+      <button className="btn btn-secondary" onClick={() => void loadSession()}>Check game status</button>
+    </div>
+  ) : null;
 
   if (loading) return <GameLoadingPanel />;
 
@@ -846,6 +871,7 @@ export default function GamePage() {
           onReady={() => void markReady()}
           onStart={() => void startGame()}
         />
+        {reconciliationControl}
         {gameMode === "survival" && (
           <div className="container"><div className="game-mode-lobby-badge game-mode-lobby-badge--survival">
             <span>💀 Survival Mode</span>
@@ -877,6 +903,7 @@ export default function GamePage() {
         )}
 
         <GameNotice notice={notice} />
+        {reconciliationControl}
         <GameProgressBar currentIndex={currentIndex} totalQuestions={totalQuestions} />
 
         <div key={questionKey} className="card game-question-card game-question-card--active game-question-enter">
@@ -962,6 +989,7 @@ export default function GamePage() {
     return (
       <div className="container game-container">
         <GameNotice notice={notice} />
+        {reconciliationControl}
         <GameProgressBar currentIndex={currentIndex} totalQuestions={totalQuestions} compact />
         <div className="card game-question-card">
           <h2 className="font-display game-question-title">

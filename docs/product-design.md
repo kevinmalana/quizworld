@@ -11,7 +11,7 @@ The design borrows **interaction priorities**, not content or assets, from docum
 - One readable primary task per region; do not rebuild overlapping shelves or nested cards to make a page look populated.
 - Body and question text must grow rather than be clipped to a fixed-height tile.
 - Colors reinforce letters, text and selected state; they never carry correctness alone.
-- Motion is finite and explains phase changes. Reduced motion renders the same information without animation. There is no canvas/WebGL/video payload or continuous homepage animation loop.
+- Explanatory and transition motion is finite. Functional loading/countdown indicators can repeat; reduced motion suppresses animation while retaining information. There is no canvas/WebGL/video payload or continuous homepage animation loop.
 - The marketing page can explain itself without JavaScript. Real live play requires JavaScript and a connection to Phoenix.
 
 ## Journey contracts
@@ -22,7 +22,7 @@ The design borrows **interaction priorities**, not content or assets, from docum
 | Library | Find relevant real content | Search matches **titles/categories**, not unsupported keywords. One result grid, exact server count, preserved sorting/filtering/pagination, title → real detail. Topic families expand on demand. No weekly/curated/popular claims beyond the query's actual scope. |
 | Detail | Decide how to use a quiz | Real question preview; Host, Solo and Study remain distinct paths. Protected actions retain the selected quiz across login. |
 | Host setup | Configure a lobby | Classic, Survival and Team are actual engine options. Host-only and host-and-play remain explicit. Launch opens a lobby; it does not start the first question. |
-| Join | Enter a PIN, then choose identity | One pasteable PIN input; labelled nickname with Enter submission; named avatar controls with selected state; errors announced without clearing useful input. |
+| Join | Enter a PIN, then choose identity | Home has one pasteable PIN input; `/join` retains six labelled digit fields with paste support. Labelled nickname with Enter submission; named avatar controls with selected state; errors announced without clearing useful input. |
 | Waiting room | See who is here and get ready | Real issued PIN and decodable QR, joined/ready state, long names, mode minimums. Host controls are separate from player Ready. A host who plays retains both capabilities. |
 | Question | Read and submit one answer | Immediate submission semantics preserved. Optimistic selection says Sending; only authoritative own-answer evidence says Locked. Late/disconnected/uncertain states never claim a confirmed answer. |
 | Reveal | Understand what happened | Correctness only after the authorized phase; polls remain explicitly unscored. Actual earned points and supplied explanations, never invented AI content. |
