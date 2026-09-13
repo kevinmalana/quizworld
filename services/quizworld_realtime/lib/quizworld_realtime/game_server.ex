@@ -19,7 +19,10 @@ defmodule QuizworldRealtime.GameServer do
   # is 5s — too long for /answer which must return before the client retries,
   # and too short for /start where Redis-backed state hydrate may take longer.
   def snapshot(pin, role \\ :public), do: GenServer.call(via(pin), {:snapshot, role}, 3_000)
-  def authorize(pin, credentials), do: GenServer.call(via(pin), {:authorize, credentials}, 3_000)
+
+  def authorized_snapshot(pin, credentials),
+    do: GenServer.call(via(pin), {:authorized_snapshot, credentials}, 3_000)
+
   def host_token(pin), do: GenServer.call(via(pin), :host_token, 1_000)
   def join_player(pin, player), do: GenServer.call(via(pin), {:join_player, player}, 3_000)
   def start_game(pin, host_token), do: GenServer.call(via(pin), {:start_game, host_token}, 5_000)
@@ -93,16 +96,21 @@ defmodule QuizworldRealtime.GameServer do
     {:reply, Game.snapshot(game, role), game}
   end
 
-  def handle_call({:authorize, credentials}, _from, game) do
-    role =
-      Game.authorized_role(
-        game,
-        credentials["host_token"],
-        credentials["player_id"],
-        credentials["player_token"]
-      )
+  def handle_call({:authorized_snapshot, credentials}, _from, game) do
+    # Never carry a bare role across calls: a room can be replaced between
+    # authorization and snapshot retrieval, invalidating that decision.
+    result =
+      with {:ok, role} <-
+             Game.authorized_role(
+               game,
+               credentials["host_token"],
+               credentials["player_id"],
+               credentials["player_token"]
+             ) do
+        {:ok, Game.snapshot(game, role), role}
+      end
 
-    {:reply, role, game}
+    {:reply, result, game}
   end
 
   def handle_call(:host_token, _from, game) do
