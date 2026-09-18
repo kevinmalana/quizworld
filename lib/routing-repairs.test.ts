@@ -1,9 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { consumePostLoginRedirect, peekPostLoginRedirect, normalizePostLoginRedirect } from "./auth/redirects";
+import { PRESENTATION_CODE_REGEX, findActivePresentationCode } from "./join-disambiguation";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const PRESENTATION_CODE_RE = /^[0-9A-F]{6}$/i;
 
 test("UUID format detector distinguishes valid UUIDs from canonical slugs", () => {
   const validUuids = [
@@ -13,9 +13,8 @@ test("UUID format detector distinguishes valid UUIDs from canonical slugs", () =
     "00000000-0000-0000-0000-000000000000",
   ];
   for (const id of validUuids) {
-    assert.equal(UUID_RE.test(id), true, `Expected ${id} to be recognized as UUID`);
+    assert.equal(UUID_RE.test(id), true, "Expected " + id + " to be UUID");
   }
-
   const slugsAndInvalidIds = [
     "binary-brain",
     "general-knowledge",
@@ -23,40 +22,24 @@ test("UUID format detector distinguishes valid UUIDs from canonical slugs", () =
     "world-capitals-2026",
     "123456",
     "invalid-uuid-format",
-    "550e8400-e29b-41d4-a716-44665544000", // 1 char short
-    "550e8400-e29b-41d4-a716-4466554400000", // 1 char long
-    "550e8400-e29b-41d4-a716-44665544000g", // non-hex 'g'
+    "550e8400-e29b-41d4-a716-44665544000",
+    "550e8400-e29b-41d4-a716-4466554400000",
+    "550e8400-e29b-41d4-a716-44665544000g",
     "",
   ];
   for (const slug of slugsAndInvalidIds) {
-    assert.equal(UUID_RE.test(slug), false, `Expected ${slug} not to match UUID format`);
+    assert.equal(UUID_RE.test(slug), false, "Expected " + slug + " not to match UUID format");
   }
 });
 
 test("Presentation code detector validates 6-character hex strings generated from Postgres MD5", () => {
-  const validCodes = [
-    "A1B2C3",
-    "0F83E2",
-    "3E5A12",
-    "FFFFFF",
-    "000000",
-    "abcdef",
-    "9b2d1f",
-  ];
+  const validCodes = ["A1B2C3", "0F83E2", "3E5A12", "FFFFFF", "000000", "abcdef", "9b2d1f"];
   for (const code of validCodes) {
-    assert.equal(PRESENTATION_CODE_RE.test(code), true, `Expected ${code} to be valid presentation code format`);
+    assert.equal(PRESENTATION_CODE_REGEX.test(code), true);
   }
-
-  const invalidCodes = [
-    "ABC",       // too short
-    "ABCDEFG",   // too long
-    "XYZ123",    // contains X, Y, Z (non-hex)
-    "GAME01",    // contains G, M (non-hex)
-    "TESTPIN",   // 7 characters, non-hex
-    "",
-  ];
+  const invalidCodes = ["ABC", "ABCDEFG", "XYZ123", "GAME01", "TESTPIN", ""];
   for (const code of invalidCodes) {
-    assert.equal(PRESENTATION_CODE_RE.test(code), false, `Expected ${code} to be rejected as presentation code`);
+    assert.equal(PRESENTATION_CODE_REGEX.test(code), false);
   }
 });
 
@@ -65,37 +48,23 @@ test("Auth return parameter alignment supports next and redirect with query stri
     const params = new URLSearchParams(search);
     return params.get("next") || params.get("redirect");
   }
-
-  // 1. Next parameter (standard aligned parameter)
   assert.equal(parseRedirect("?next=/admin"), "/admin");
   assert.equal(parseRedirect("?next=/dashboard?tab=quizzes"), "/dashboard?tab=quizzes");
-
-  // 2. Redirect parameter (backward compatibility)
   assert.equal(parseRedirect("?redirect=/admin"), "/admin");
   assert.equal(parseRedirect("?redirect=/host"), "/host");
-
-  // 3. Next takes precedence if both are present
   assert.equal(parseRedirect("?next=/admin&redirect=/explore"), "/admin");
-
-  // 4. Missing parameters
   assert.equal(parseRedirect(""), null);
   assert.equal(parseRedirect("?other=val"), null);
-
-  // 5. Preserving query strings and tabs
   const complexDest = "/admin/users?filter=banned&page=2&sort=desc#audit";
-  assert.equal(parseRedirect(`?next=${encodeURIComponent(complexDest)}`), complexDest);
-
-  // 6. Integration with consumePostLoginRedirect and peekPostLoginRedirect
+  assert.equal(parseRedirect("?next=" + encodeURIComponent(complexDest)), complexDest);
   const mockStorage = {
     store: new Map<string, string>(),
     getItem(key: string) { return this.store.get(key) ?? null; },
     setItem(key: string, val: string) { this.store.set(key, val); },
     removeItem(key: string) { this.store.delete(key); },
   };
-
-  const redirectFromMiddleware = parseRedirect(`?next=${encodeURIComponent(complexDest)}`);
+  const redirectFromMiddleware = parseRedirect("?next=" + encodeURIComponent(complexDest));
   assert.equal(consumePostLoginRedirect(mockStorage, redirectFromMiddleware), complexDest);
-
   const legacyRedirect = parseRedirect("?redirect=/admin");
   assert.equal(consumePostLoginRedirect(mockStorage, legacyRedirect), "/admin");
 });
@@ -103,31 +72,23 @@ test("Auth return parameter alignment supports next and redirect with query stri
 test("Middleware login URL construction preserves destination query parameters and isolates login params", () => {
   function buildMiddlewareRedirect(urlStr: string): URL {
     const requestUrl = new URL(urlStr);
-    const returnTo = `${requestUrl.pathname}${requestUrl.search}`;
+    const returnTo = requestUrl.pathname + requestUrl.search;
     const loginUrl = new URL("/login", requestUrl.origin);
     loginUrl.searchParams.set("next", returnTo);
     return loginUrl;
   }
-
-  // Admin route with complex query params
   const original = "https://quizworld.local/admin/reports?range=30d&format=csv&metric=active_users";
   const redirectUrl = buildMiddlewareRedirect(original);
-
   assert.equal(redirectUrl.pathname, "/login");
   assert.equal(redirectUrl.searchParams.get("next"), "/admin/reports?range=30d&format=csv&metric=active_users");
-
-  // Verify that original params (range, format, metric) are NOT at top level of login URL
   assert.equal(redirectUrl.searchParams.has("range"), false);
   assert.equal(redirectUrl.searchParams.has("format"), false);
   assert.equal(redirectUrl.searchParams.has("metric"), false);
-
-  // Verify normalization of the preserved path
   const extracted = redirectUrl.searchParams.get("next")!;
   assert.equal(normalizePostLoginRedirect(extracted), "/admin/reports?range=30d&format=csv&metric=active_users");
 });
 
 test("PIN disambiguation prioritizes live games and falls back to presentation sessions without false routing", async () => {
-  // Disambiguation algorithm matching app/join and app/page
   async function disambiguateCode(
     code: string,
     mockGames: Set<string>,
@@ -135,51 +96,50 @@ test("PIN disambiguation prioritizes live games and falls back to presentation s
   ): Promise<{ route: string; type: "game" | "presentation" | "none" }> {
     const p = code.toUpperCase().trim();
     if (p.length !== 6) return { route: "", type: "none" };
-
-    // 1. Check live game first
-    if (mockGames.has(p)) {
-      return { route: `/game/${p}`, type: "game" };
-    }
-
-    // 2. Check presentation if matches hex format
-    if (PRESENTATION_CODE_RE.test(p) && mockPresentations.has(p)) {
-      return { route: `/present/join?code=${p}`, type: "presentation" };
-    }
-
-    // 3. Neither exists: report not found, DO NOT route to presentation!
+    if (mockGames.has(p)) return { route: "/game/" + p, type: "game" };
+    if (PRESENTATION_CODE_REGEX.test(p) && mockPresentations.has(p)) return { route: "/present/join?code=" + p, type: "presentation" };
     return { route: "", type: "none" };
   }
-
-  const liveGames = new Set(["123456", "A1B2C3", "ZZ9900"]);
-  const livePresentations = new Set(["A1B2C3", "4F82B9", "FEDCBA"]);
-
-  // Collision case: A1B2C3 is both a live game and a presentation -> game wins
+  const liveGames = new Set<string>(["123456", "A1B2C3", "ZZ9900"]);
+  const livePresentations = new Set<string>(["A1B2C3", "4F82B9", "FEDCBA"]);
   const collision = await disambiguateCode("A1B2C3", liveGames, livePresentations);
   assert.equal(collision.type, "game");
   assert.equal(collision.route, "/game/A1B2C3");
-
-  // Pure alphanumeric game PIN (non-hex) -> game wins
   const nonHexGame = await disambiguateCode("ZZ9900", liveGames, livePresentations);
   assert.equal(nonHexGame.type, "game");
   assert.equal(nonHexGame.route, "/game/ZZ9900");
-
-  // Pure presentation code (not an active game) -> presentation wins
   const presOnly = await disambiguateCode("4F82B9", liveGames, livePresentations);
   assert.equal(presOnly.type, "presentation");
   assert.equal(presOnly.route, "/present/join?code=4F82B9");
-
-  // Non-existent 6-digit numeric PIN (e.g. 999999) -> must NOT route to presentation
   const missingNumeric = await disambiguateCode("999999", liveGames, livePresentations);
   assert.equal(missingNumeric.type, "none");
   assert.equal(missingNumeric.route, "");
-
-  // Non-existent hex code (e.g. 000000) -> must NOT route to presentation
   const missingHex = await disambiguateCode("000000", liveGames, livePresentations);
   assert.equal(missingHex.type, "none");
   assert.equal(missingHex.route, "");
-
-  // Non-existent hex code with letters (e.g. FFFFFF) -> must NOT route to presentation
   const missingLetters = await disambiguateCode("FFFFFF", liveGames, livePresentations);
   assert.equal(missingLetters.type, "none");
   assert.equal(missingLetters.route, "");
+});
+
+test("findActivePresentationCode correctly identifies active and draft presentation codes and rejects non-presentations", async () => {
+  const mockDb = new Map<string, string>([
+    ["809FE9", "live"],
+    ["EFC5D0", "draft"],
+    ["3798DD", "live"],
+    ["5753CC", "finished"],
+  ]);
+  const mockResolver = async (code: string) => mockDb.has(code) ? code : null;
+  assert.equal(await findActivePresentationCode("809FE9", mockResolver), "809FE9");
+  assert.equal(await findActivePresentationCode("EFC5D0", mockResolver), "EFC5D0");
+  assert.equal(await findActivePresentationCode("5753CC", mockResolver), "5753CC");
+  assert.equal(await findActivePresentationCode("809fe9", mockResolver), "809FE9");
+  assert.equal(await findActivePresentationCode("999999", mockResolver), null);
+  assert.equal(await findActivePresentationCode("FFFFFF", mockResolver), null);
+  let resolverCalled = false;
+  const trackingResolver = async (code: string) => { resolverCalled = true; return code; };
+  assert.equal(await findActivePresentationCode("XYZ123", trackingResolver), null);
+  assert.equal(resolverCalled, false);
+  assert.equal(await findActivePresentationCode("123", trackingResolver), null);
+  assert.equal(resolverCalled, false);
 });
