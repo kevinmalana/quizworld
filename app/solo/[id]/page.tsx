@@ -54,11 +54,14 @@ export default function SoloPlayPage() {
   useEffect(() => {
     if (!id) return;
     (async () => {
-      const { data, error: fetchErr } = await supabase
+      const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
+      const query = supabase
         .from("quizzes")
-        .select("id, title, category, emoji, slug, questions(id, text, time_limit, points, answers(id, text, is_correct))")
-        .eq("id", id)
-        .single();
+        .select("id, title, category, emoji, slug, questions(id, text, time_limit, points, answers(id, text, is_correct))");
+
+      const { data, error: fetchErr } = await (isUuid
+        ? query.eq("id", id).single()
+        : query.eq("slug", id).single());
 
       if (fetchErr || !data) {
         setError("Quiz not found");

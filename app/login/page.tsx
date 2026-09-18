@@ -10,7 +10,8 @@ type Status = { kind: "error" | "success"; message: string } | null;
 
 function requestedRedirect() {
   if (typeof window === "undefined") return null;
-  return new URLSearchParams(window.location.search).get("next");
+  const params = new URLSearchParams(window.location.search);
+  return params.get("next") || params.get("redirect");
 }
 
 export default function LoginPage() {

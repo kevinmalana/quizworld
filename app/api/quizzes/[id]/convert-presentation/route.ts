@@ -16,11 +16,14 @@ export async function POST(_request: Request, { params }: RouteContext) {
   }
 
   const { id } = await params;
-  const { data: quiz, error: quizError } = await supabase
+  const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
+  const query = supabase
     .from("quizzes")
-    .select("id, title, category, is_public, creator_id, questions(id, text, question_type, time_limit, points, order_index, answers(id, text, is_correct))")
-    .eq("id", id)
-    .single();
+    .select("id, title, category, is_public, creator_id, questions(id, text, question_type, time_limit, points, order_index, answers(id, text, is_correct))");
+
+  const { data: quiz, error: quizError } = await (isUuid
+    ? query.eq("id", id).single()
+    : query.eq("slug", id).single());
 
   if (quizError || !quiz || (!quiz.is_public && quiz.creator_id !== user.id)) {
     return NextResponse.json({ error: "Quiz not found." }, { status: 404 });

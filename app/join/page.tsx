@@ -44,6 +44,27 @@ function JoinForm() {
     if (existing?.playerId && existing?.playerToken) {
       setJoining(true); // show spinner during redirect
       router.replace(`/game/${initialPin.toUpperCase()}`);
+      return;
+    }
+
+    // Homepage form submissions via ?pin= must not bypass the presentation code check.
+    const p = initialPin.toUpperCase().trim();
+    if (p.length === 6 && /^[0-9A-F]{6}$/i.test(p)) {
+      (async () => {
+        try {
+          const { data: pres } = await supabase
+            .from("presentations")
+            .select("id, status")
+            .eq("join_code", p)
+            .maybeSingle();
+
+          if (pres && (pres.status === "live" || pres.status === "finished")) {
+            router.replace(`/present/join?code=${encodeURIComponent(p)}`);
+          }
+        } catch {
+          // Ignore
+        }
+      })();
     }
   }, [initialPin, router]);
 
@@ -94,20 +115,16 @@ function JoinForm() {
   };
 
   const handlePinSubmit = async () => {
-    const p = digits.join("").toUpperCase();
+    const p = digits.join("").toUpperCase().trim();
     if (p.length !== 6) { setError("Enter the full 6-character PIN"); return; }
 
-    // Only check for presentation code if the user typed the PIN manually.
-    // If it came from a QR code (?pin= URL param) it is always a game PIN.
-    const isPresentation = !initialPin && /^[A-Za-z]+$/.test(p);
-    if (isPresentation) {
-      router.push(`/present/join?code=${p}`);
-      return;
-    }
-    
     setError("");
     setJoining(true);
 
+    const isHex = /^[0-9A-F]{6}$/i.test(p);
+    let gameError: Error | null = null;
+
+    // 1. Attempt game session lookup first
     try {
       if (isPhoenixGameEngine) {
         const response = await fetchPhoenixSession(p);
@@ -140,15 +157,38 @@ function JoinForm() {
         setJoining(false);
         return;
       }
-
-      setError("Game not found. Check the PIN and try again.");
-      setJoining(false);
-    } catch (error) {
-      setError(error instanceof Error && (error.message === "Session not found" || error.message === "Session not found.")
-        ? "Game not found. Check the PIN with your host and try again."
-        : "Could not reach the game service. Your PIN is still here. Check your connection and try again.");
-      setJoining(false);
+    } catch (err) {
+      if (err instanceof Error) gameError = err;
     }
+
+    // 2. Disambiguate: if not a live game, check presentation session or fallback to presentation join
+    if (isHex) {
+      try {
+        const { data: pres } = await supabase
+          .from("presentations")
+          .select("id, status")
+          .eq("join_code", p)
+          .maybeSingle();
+
+        if (pres && (pres.status === "live" || pres.status === "finished")) {
+          router.push(`/present/join?code=${encodeURIComponent(p)}`);
+          return;
+        }
+      } catch {
+        // Supabase lookup unavailable or permission denied
+      }
+
+      // Code matches 6-character hex presentation format and is not a game session
+      router.push(`/present/join?code=${encodeURIComponent(p)}`);
+      return;
+    }
+
+    if (gameError && gameError.message !== "Session not found" && gameError.message !== "Session not found.") {
+      setError("Could not reach the game service. Your PIN is still here. Check your connection and try again.");
+    } else {
+      setError("Game not found. Check the PIN with your host and try again.");
+    }
+    setJoining(false);
   };
 
   const handleJoinSubmit = async () => {

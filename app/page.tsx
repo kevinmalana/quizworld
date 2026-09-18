@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { RoundPreview } from "@/components/game/RoundPreview";
 import { catalogCategoryHref } from "@/lib/catalog-discovery";
+import { supabase } from "@/lib/supabase/client";
 
 const TOPICS = [
   ['General Knowledge', 'A little of everything', '✳'], ['Science & Nature', 'Stay curious', '◎'],
@@ -16,12 +17,33 @@ export default function HomePage() {
   const router = useRouter();
   const [pin, setPin] = useState('');
   const [pinError, setPinError] = useState('');
-  function handleJoin(event: React.FormEvent) {
+  async function handleJoin(event: React.FormEvent) {
     event.preventDefault();
     const value = pin.trim().toUpperCase();
     if (!value.length) { setPinError('Enter your game PIN to continue'); return; }
     if (value.length !== 6) { setPinError('Game PINs are 6 characters'); return; }
-    setPinError(''); router.push(`/join?pin=${encodeURIComponent(value)}`);
+    setPinError('');
+
+    // Presentation codes are 6-character hex strings generated from Postgres MD5 substrings.
+    // If it matches presentation code format, check if an active presentation session exists before defaulting to game join.
+    if (/^[0-9A-F]{6}$/i.test(value)) {
+      try {
+        const { data: pres } = await supabase
+          .from("presentations")
+          .select("id, status")
+          .eq("join_code", value)
+          .maybeSingle();
+
+        if (pres && (pres.status === "live" || pres.status === "finished")) {
+          router.push(`/present/join?code=${encodeURIComponent(value)}`);
+          return;
+        }
+      } catch {
+        // Fall back to /join?pin=
+      }
+    }
+
+    router.push(`/join?pin=${encodeURIComponent(value)}`);
   }
   return <div className="home-root">
     <section className="home-hero container">
