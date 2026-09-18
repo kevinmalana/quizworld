@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { consumePostLoginRedirect, peekPostLoginRedirect } from "./auth/redirects";
+import { consumePostLoginRedirect, peekPostLoginRedirect, normalizePostLoginRedirect } from "./auth/redirects";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const PRESENTATION_CODE_RE = /^[0-9A-F]{6}$/i;
@@ -60,7 +60,7 @@ test("Presentation code detector validates 6-character hex strings generated fro
   }
 });
 
-test("Auth return parameter alignment supports next and redirect for backward compatibility", () => {
+test("Auth return parameter alignment supports next and redirect with query string preservation", () => {
   function parseRedirect(search: string): string | null {
     const params = new URLSearchParams(search);
     return params.get("next") || params.get("redirect");
@@ -81,7 +81,11 @@ test("Auth return parameter alignment supports next and redirect for backward co
   assert.equal(parseRedirect(""), null);
   assert.equal(parseRedirect("?other=val"), null);
 
-  // 5. Integration with consumePostLoginRedirect and peekPostLoginRedirect
+  // 5. Preserving query strings and tabs
+  const complexDest = "/admin/users?filter=banned&page=2&sort=desc#audit";
+  assert.equal(parseRedirect(`?next=${encodeURIComponent(complexDest)}`), complexDest);
+
+  // 6. Integration with consumePostLoginRedirect and peekPostLoginRedirect
   const mockStorage = {
     store: new Map<string, string>(),
     getItem(key: string) { return this.store.get(key) ?? null; },
@@ -89,24 +93,50 @@ test("Auth return parameter alignment supports next and redirect for backward co
     removeItem(key: string) { this.store.delete(key); },
   };
 
-  const redirectFromMiddleware = parseRedirect("?next=/admin");
-  assert.equal(consumePostLoginRedirect(mockStorage, redirectFromMiddleware), "/admin");
+  const redirectFromMiddleware = parseRedirect(`?next=${encodeURIComponent(complexDest)}`);
+  assert.equal(consumePostLoginRedirect(mockStorage, redirectFromMiddleware), complexDest);
 
   const legacyRedirect = parseRedirect("?redirect=/admin");
   assert.equal(consumePostLoginRedirect(mockStorage, legacyRedirect), "/admin");
 });
 
-test("PIN disambiguation prioritizes live games and falls back to presentation sessions", async () => {
-  // Simulate disambiguation logic
+test("Middleware login URL construction preserves destination query parameters and isolates login params", () => {
+  function buildMiddlewareRedirect(urlStr: string): URL {
+    const requestUrl = new URL(urlStr);
+    const returnTo = `${requestUrl.pathname}${requestUrl.search}`;
+    const loginUrl = new URL("/login", requestUrl.origin);
+    loginUrl.searchParams.set("next", returnTo);
+    return loginUrl;
+  }
+
+  // Admin route with complex query params
+  const original = "https://quizworld.local/admin/reports?range=30d&format=csv&metric=active_users";
+  const redirectUrl = buildMiddlewareRedirect(original);
+
+  assert.equal(redirectUrl.pathname, "/login");
+  assert.equal(redirectUrl.searchParams.get("next"), "/admin/reports?range=30d&format=csv&metric=active_users");
+
+  // Verify that original params (range, format, metric) are NOT at top level of login URL
+  assert.equal(redirectUrl.searchParams.has("range"), false);
+  assert.equal(redirectUrl.searchParams.has("format"), false);
+  assert.equal(redirectUrl.searchParams.has("metric"), false);
+
+  // Verify normalization of the preserved path
+  const extracted = redirectUrl.searchParams.get("next")!;
+  assert.equal(normalizePostLoginRedirect(extracted), "/admin/reports?range=30d&format=csv&metric=active_users");
+});
+
+test("PIN disambiguation prioritizes live games and falls back to presentation sessions without false routing", async () => {
+  // Disambiguation algorithm matching app/join and app/page
   async function disambiguateCode(
     code: string,
     mockGames: Set<string>,
     mockPresentations: Set<string>
   ): Promise<{ route: string; type: "game" | "presentation" | "none" }> {
     const p = code.toUpperCase().trim();
-    if (p.length !== 6) throw new Error("Invalid length");
+    if (p.length !== 6) return { route: "", type: "none" };
 
-    // 1. Check game first
+    // 1. Check live game first
     if (mockGames.has(p)) {
       return { route: `/game/${p}`, type: "game" };
     }
@@ -116,27 +146,40 @@ test("PIN disambiguation prioritizes live games and falls back to presentation s
       return { route: `/present/join?code=${p}`, type: "presentation" };
     }
 
+    // 3. Neither exists: report not found, DO NOT route to presentation!
     return { route: "", type: "none" };
   }
 
   const liveGames = new Set(["123456", "A1B2C3", "ZZ9900"]);
   const livePresentations = new Set(["A1B2C3", "4F82B9", "FEDCBA"]);
 
-  // Hex code that is a live game (collision case): game wins
-  const collisionResult = await disambiguateCode("A1B2C3", liveGames, livePresentations);
-  assert.equal(collisionResult.type, "game");
-  assert.equal(collisionResult.route, "/game/A1B2C3");
+  // Collision case: A1B2C3 is both a live game and a presentation -> game wins
+  const collision = await disambiguateCode("A1B2C3", liveGames, livePresentations);
+  assert.equal(collision.type, "game");
+  assert.equal(collision.route, "/game/A1B2C3");
 
-  // Pure alphanumeric game PIN (non-hex): game wins
+  // Pure alphanumeric game PIN (non-hex) -> game wins
   const nonHexGame = await disambiguateCode("ZZ9900", liveGames, livePresentations);
   assert.equal(nonHexGame.type, "game");
+  assert.equal(nonHexGame.route, "/game/ZZ9900");
 
-  // Hex code that is only a presentation: routes to presentation
-  const presentationResult = await disambiguateCode("4F82B9", liveGames, livePresentations);
-  assert.equal(presentationResult.type, "presentation");
-  assert.equal(presentationResult.route, "/present/join?code=4F82B9");
+  // Pure presentation code (not an active game) -> presentation wins
+  const presOnly = await disambiguateCode("4F82B9", liveGames, livePresentations);
+  assert.equal(presOnly.type, "presentation");
+  assert.equal(presOnly.route, "/present/join?code=4F82B9");
 
-  // Hex code that exists in neither: not found
-  const notFoundResult = await disambiguateCode("000000", liveGames, livePresentations);
-  assert.equal(notFoundResult.type, "none");
+  // Non-existent 6-digit numeric PIN (e.g. 999999) -> must NOT route to presentation
+  const missingNumeric = await disambiguateCode("999999", liveGames, livePresentations);
+  assert.equal(missingNumeric.type, "none");
+  assert.equal(missingNumeric.route, "");
+
+  // Non-existent hex code (e.g. 000000) -> must NOT route to presentation
+  const missingHex = await disambiguateCode("000000", liveGames, livePresentations);
+  assert.equal(missingHex.type, "none");
+  assert.equal(missingHex.route, "");
+
+  // Non-existent hex code with letters (e.g. FFFFFF) -> must NOT route to presentation
+  const missingLetters = await disambiguateCode("FFFFFF", liveGames, livePresentations);
+  assert.equal(missingLetters.type, "none");
+  assert.equal(missingLetters.route, "");
 });

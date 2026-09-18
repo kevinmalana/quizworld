@@ -7,6 +7,7 @@ import Link from "next/link";
 import { supabase } from "@/lib/supabase/client";
 import { writePlayerSession, readPlayerSession } from "@/lib/player-session";
 import { fetchPhoenixSession, joinPhoenixSession } from "@/lib/game-engine/client";
+import { PRESENTATION_CODE_REGEX, findActivePresentationCode, isLiveGameSession } from "@/lib/join-disambiguation";
 import {
   isPhoenixGameEngine,
   legacySupabaseGameEngine,
@@ -47,23 +48,14 @@ function JoinForm() {
       return;
     }
 
-    // Homepage form submissions via ?pin= must not bypass the presentation code check.
+    // Homepage form submissions via ?pin= must not bypass presentation code check.
+    // However, live game sessions take precedence over presentations.
     const p = initialPin.toUpperCase().trim();
-    if (p.length === 6 && /^[0-9A-F]{6}$/i.test(p)) {
+    if (p.length === 6 && PRESENTATION_CODE_REGEX.test(p)) {
       (async () => {
-        try {
-          const { data: pres } = await supabase
-            .from("presentations")
-            .select("id, status")
-            .eq("join_code", p)
-            .maybeSingle();
-
-          if (pres && (pres.status === "live" || pres.status === "finished")) {
-            router.replace(`/present/join?code=${encodeURIComponent(p)}`);
-          }
-        } catch {
-          // Ignore
-        }
+        if (await isLiveGameSession(p)) return;
+        const presCode = await findActivePresentationCode(p);
+        if (presCode) router.replace(`/present/join?code=${encodeURIComponent(presCode)}`);
       })();
     }
   }, [initialPin, router]);
@@ -121,7 +113,6 @@ function JoinForm() {
     setError("");
     setJoining(true);
 
-    const isHex = /^[0-9A-F]{6}$/i.test(p);
     let gameError: Error | null = null;
 
     // 1. Attempt game session lookup first
@@ -161,26 +152,13 @@ function JoinForm() {
       if (err instanceof Error) gameError = err;
     }
 
-    // 2. Disambiguate: if not a live game, check presentation session or fallback to presentation join
-    if (isHex) {
-      try {
-        const { data: pres } = await supabase
-          .from("presentations")
-          .select("id, status")
-          .eq("join_code", p)
-          .maybeSingle();
-
-        if (pres && (pres.status === "live" || pres.status === "finished")) {
-          router.push(`/present/join?code=${encodeURIComponent(p)}`);
-          return;
-        }
-      } catch {
-        // Supabase lookup unavailable or permission denied
+    // 2. Disambiguate: if not a live game, check presentation session before reporting not found
+    if (PRESENTATION_CODE_REGEX.test(p)) {
+      const presCode = await findActivePresentationCode(p);
+      if (presCode) {
+        router.push(`/present/join?code=${encodeURIComponent(presCode)}`);
+        return;
       }
-
-      // Code matches 6-character hex presentation format and is not a game session
-      router.push(`/present/join?code=${encodeURIComponent(p)}`);
-      return;
     }
 
     if (gameError && gameError.message !== "Session not found" && gameError.message !== "Session not found.") {

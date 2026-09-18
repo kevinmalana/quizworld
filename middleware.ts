@@ -28,9 +28,9 @@ export async function middleware(request: NextRequest) {
     const { data: { session } } = await supabase.auth.getSession()
 
     if (!session) {
-      const loginUrl = request.nextUrl.clone()
-      loginUrl.pathname = '/login'
-      loginUrl.searchParams.set('next', pathname)
+      const returnTo = `${request.nextUrl.pathname}${request.nextUrl.search}`
+      const loginUrl = new URL('/login', request.url)
+      loginUrl.searchParams.set('next', returnTo)
       return NextResponse.redirect(loginUrl)
     }
   }

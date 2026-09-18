@@ -5,7 +5,7 @@ import { normalizePostLoginRedirect } from "@/lib/auth/redirects";
 export async function GET(request: NextRequest) {
   const { searchParams, origin } = new URL(request.url);
   const code = searchParams.get("code");
-  const next = normalizePostLoginRedirect(searchParams.get("next"));
+  const next = normalizePostLoginRedirect(searchParams.get("next") || searchParams.get("redirect"));
 
   if (code) {
     const response = NextResponse.redirect(`${origin}${next}`);
