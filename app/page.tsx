@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { RoundPreview } from "@/components/game/RoundPreview";
 import { catalogCategoryHref } from "@/lib/catalog-discovery";
-import { PRESENTATION_CODE_REGEX, findActivePresentationCode, isLiveGameSession } from "@/lib/join-disambiguation";
+import { PRESENTATION_CODE_REGEX, disambiguatePin } from "@/lib/join-disambiguation";
 
 const TOPICS = [
   ['General Knowledge', 'A little of everything', '✳'], ['Science & Nature', 'Stay curious', '◎'],
@@ -17,27 +17,45 @@ export default function HomePage() {
   const router = useRouter();
   const [pin, setPin] = useState('');
   const [pinError, setPinError] = useState('');
+  const [joining, setJoining] = useState(false);
+
   async function handleJoin(event: React.FormEvent) {
     event.preventDefault();
+    if (joining) return;
+
     const value = pin.trim().toUpperCase();
     if (!value.length) { setPinError('Enter your game PIN to continue'); return; }
     if (value.length !== 6) { setPinError('Game PINs are 6 characters'); return; }
     setPinError('');
+    setJoining(true);
 
-    // Disambiguate: if matches presentation hex format, check live game first, then presentation
-    if (PRESENTATION_CODE_REGEX.test(value)) {
-      const isGame = await isLiveGameSession(value);
-      if (!isGame) {
-        const presCode = await findActivePresentationCode(value);
-        if (presCode) {
-          router.push(`/present/join?code=${encodeURIComponent(presCode)}`);
+    try {
+      // Disambiguate: if matches presentation hex format, check live game first, then presentation
+      if (PRESENTATION_CODE_REGEX.test(value)) {
+        const target = await disambiguatePin(value);
+        if (target.type === "game") {
+          router.push(`/join?pin=${encodeURIComponent(value)}`);
+          return;
+        }
+        if (target.type === "presentation") {
+          router.push(`/present/join?code=${encodeURIComponent(target.code)}`);
+          return;
+        }
+        if (target.type === "service_unavailable") {
+          setPinError(`Could not reach the ${target.service} service. Check your connection and try again.`);
+          setJoining(false);
           return;
         }
       }
-    }
 
-    router.push(`/join?pin=${encodeURIComponent(value)}`);
+      router.push(`/join?pin=${encodeURIComponent(value)}`);
+    } catch {
+      router.push(`/join?pin=${encodeURIComponent(value)}`);
+    } finally {
+      setJoining(false);
+    }
   }
+
   return <div className="home-root">
     <section className="home-hero container">
       <aside className="home-join-card" aria-labelledby="home-join-heading">
@@ -48,8 +66,10 @@ export default function HomePage() {
           <input id="home-pin" name="pin" type="text" autoCapitalize="characters" autoComplete="off" spellCheck={false}
             placeholder="6-character PIN" className={`input-pin ${pinError ? 'input-pin--error' : ''}`}
             value={pin} onChange={event => {setPin(event.target.value.toUpperCase()); setPinError('');}}
-            maxLength={8} aria-invalid={!!pinError} aria-describedby={pinError ? 'home-pin-error' : undefined} />
-          <button type="submit" className="btn btn-primary">Enter Game</button>
+            maxLength={8} disabled={joining} aria-invalid={!!pinError} aria-describedby={pinError ? 'home-pin-error' : undefined} />
+          <button type="submit" disabled={joining} className="btn btn-primary">
+            {joining ? "Finding..." : "Enter Game"}
+          </button>
           {pinError && <p id="home-pin-error" className="home-pin-error" role="alert">{pinError}</p>}
         </form>
         <div className="home-join-bottom"><span>No account needed</span><Link prefetch={false} href="/present/join">Join a presentation</Link></div>

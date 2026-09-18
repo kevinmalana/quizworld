@@ -6,8 +6,11 @@ import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { supabase } from "@/lib/supabase/client";
 import { writePlayerSession, readPlayerSession } from "@/lib/player-session";
-import { fetchPhoenixSession, joinPhoenixSession } from "@/lib/game-engine/client";
-import { PRESENTATION_CODE_REGEX, findActivePresentationCode, isLiveGameSession } from "@/lib/join-disambiguation";
+import { joinPhoenixSession } from "@/lib/game-engine/client";
+import {
+  PRESENTATION_CODE_REGEX,
+  disambiguatePin,
+} from "@/lib/join-disambiguation";
 import {
   isPhoenixGameEngine,
   legacySupabaseGameEngine,
@@ -37,26 +40,43 @@ function JoinForm() {
     initialPin ? initialPin.toUpperCase().split("").slice(0, 6).concat(Array(6).fill("")).slice(0, 6) : Array(6).fill("")
   );
   const digitRefs = useRef<(HTMLInputElement | null)[]>([]);
+  const digitsRef = useRef(digits);
+  useEffect(() => {
+    digitsRef.current = digits;
+  }, [digits]);
 
   // Re-join: if player already has a valid session for this PIN, go straight to game
   useEffect(() => {
     if (!initialPin) return;
-    const existing = readPlayerSession(initialPin.toUpperCase());
+    const p = initialPin.toUpperCase().trim();
+    const existing = readPlayerSession(p);
     if (existing?.playerId && existing?.playerToken) {
       setJoining(true); // show spinner during redirect
-      router.replace(`/game/${initialPin.toUpperCase()}`);
+      router.replace(`/game/${p}`);
       return;
     }
 
     // Homepage form submissions via ?pin= must not bypass presentation code check.
     // However, live game sessions take precedence over presentations.
-    const p = initialPin.toUpperCase().trim();
     if (p.length === 6 && PRESENTATION_CODE_REGEX.test(p)) {
+      let cancelled = false;
+      const controller = new AbortController();
+
       (async () => {
-        if (await isLiveGameSession(p)) return;
-        const presCode = await findActivePresentationCode(p);
-        if (presCode) router.replace(`/present/join?code=${encodeURIComponent(presCode)}`);
+        const target = await disambiguatePin(p, {
+          presentationFetcher: (url, init) =>
+            fetch(url, { ...init, signal: controller.signal }),
+        });
+        if (cancelled || digitsRef.current.join("").toUpperCase() !== p) return;
+        if (target.type === "presentation") {
+          router.replace(`/present/join?code=${encodeURIComponent(target.code)}`);
+        }
       })();
+
+      return () => {
+        cancelled = true;
+        controller.abort();
+      };
     }
   }, [initialPin, router]);
 
@@ -98,7 +118,6 @@ function JoinForm() {
     setError("");
   };
 
-
   const handleDigitKeyDown = (idx: number, e: React.KeyboardEvent) => {
     if (e.key === "Backspace" && !digits[idx] && idx > 0) {
       digitRefs.current[idx - 1]?.focus();
@@ -113,59 +132,33 @@ function JoinForm() {
     setError("");
     setJoining(true);
 
-    let gameError: Error | null = null;
+    const target = await disambiguatePin(p);
 
-    // 1. Attempt game session lookup first
-    try {
-      if (isPhoenixGameEngine) {
-        const response = await fetchPhoenixSession(p);
-        const session = response.session;
-
-        if (session.status !== "waiting") {
-          setError("This game has already started.");
-          setJoining(false);
-          return;
-        }
-
-        setPin(p);
-        setStep("nickname");
+    if (target.type === "game") {
+      const session = target.session as { status?: string };
+      if (session?.status && session.status !== "waiting") {
+        setError("This game has already started.");
         setJoining(false);
         return;
       }
-
-      const { data: session } = await supabase
-        .rpc("lookup_game_by_pin", { p_pin: p })
-        .single();
-
-      if (session) {
-        if ((session as { status: string }).status !== "waiting") {
-          setError("This game has already started.");
-          setJoining(false);
-          return;
-        }
-        setPin(p);
-        setStep("nickname");
-        setJoining(false);
-        return;
-      }
-    } catch (err) {
-      if (err instanceof Error) gameError = err;
+      setPin(p);
+      setStep("nickname");
+      setJoining(false);
+      return;
     }
 
-    // 2. Disambiguate: if not a live game, check presentation session before reporting not found
-    if (PRESENTATION_CODE_REGEX.test(p)) {
-      const presCode = await findActivePresentationCode(p);
-      if (presCode) {
-        router.push(`/present/join?code=${encodeURIComponent(presCode)}`);
-        return;
-      }
+    if (target.type === "presentation") {
+      router.push(`/present/join?code=${encodeURIComponent(target.code)}`);
+      return;
     }
 
-    if (gameError && gameError.message !== "Session not found" && gameError.message !== "Session not found.") {
-      setError("Could not reach the game service. Your PIN is still here. Check your connection and try again.");
-    } else {
-      setError("Game not found. Check the PIN with your host and try again.");
+    if (target.type === "service_unavailable") {
+      setError(`Could not reach the ${target.service} service. Your PIN is still here. Check your connection and try again.`);
+      setJoining(false);
+      return;
     }
+
+    setError("Game not found. Check the PIN with your host and try again.");
     setJoining(false);
   };
 
@@ -190,8 +183,6 @@ function JoinForm() {
           return;
         }
 
-        // joinPhoenixSession throws on non-2xx — if we get here the response was
-        // a 2xx but missing player credentials (shouldn't happen, treat as error)
         setError("Could not join this game right now. Please try again.");
         setJoining(false);
         return;
@@ -230,7 +221,7 @@ function JoinForm() {
               : msg === "This game is full."
                 ? "This game is full. Ask the host to start a new session."
                 : msg
-                  ? msg  // show actual Phoenix error message
+                  ? msg
                   : "Could not join this game right now. Please try again."
       );
     }
@@ -261,41 +252,36 @@ function JoinForm() {
               ref={(el) => { digitRefs.current[i] = el; }}
               type="text"
               inputMode="text"
-              // 2026-08-13: explicit autoComplete/autocorrect/capitalize off on mobile.
-                // iOS Safari will otherwise suggest autocorrected "B8" instead of "B" etc.
-                autoComplete="off"
-                autoCorrect="off"
-                autoCapitalize="characters"
-                spellCheck={false}
-                pattern="[A-Z0-9]*"
-                maxLength={1}
-                value={d}
-                onChange={(e) => handleDigitChange(i, e.target.value)}
-                onKeyDown={(e) => handleDigitKeyDown(i, e)}
-                onPaste={(e) => {
-                  // 2026-08-13: paste the entire string into the next N digits.
-                  // Without this, a paste of the full PIN would only fill the first box.
-                  e.preventDefault();
-                  const pasted = (e.clipboardData.getData("text") || "")
-                    .toUpperCase()
-                    .replace(/[^A-Z0-9]/g, "")
-                    .slice(0, 6 - digits.filter(Boolean).length);
-                  const newDigits = [...digits];
-                  for (let j = 0; j < pasted.length && i + j < 6; j++) {
-                    newDigits[i + j] = pasted[j];
-                  }
-                  setDigits(newDigits);
-                  setPin(newDigits.join(""));
-                  setError("");
-                  // Focus the next empty cell, or the last cell.
-                  const next = Math.min(i + pasted.length, 5);
-                  digitRefs.current[next]?.focus();
-                }}
-                className="input-pin join-digit-input"
-                aria-label={`PIN character ${i + 1}`}
-                aria-describedby={error ? "join-pin-help join-pin-error" : "join-pin-help"}
-                aria-invalid={error.startsWith("Game not found") || error === "Enter the full 6-character PIN"}
-              />
+              autoComplete="off"
+              autoCorrect="off"
+              autoCapitalize="characters"
+              spellCheck={false}
+              pattern="[A-Z0-9]*"
+              maxLength={1}
+              value={d}
+              onChange={(e) => handleDigitChange(i, e.target.value)}
+              onKeyDown={(e) => handleDigitKeyDown(i, e)}
+              onPaste={(e) => {
+                e.preventDefault();
+                const pasted = (e.clipboardData.getData("text") || "")
+                  .toUpperCase()
+                  .replace(/[^A-Z0-9]/g, "")
+                  .slice(0, 6 - digits.filter(Boolean).length);
+                const newDigits = [...digits];
+                for (let j = 0; j < pasted.length && i + j < 6; j++) {
+                  newDigits[i + j] = pasted[j];
+                }
+                setDigits(newDigits);
+                setPin(newDigits.join(""));
+                setError("");
+                const next = Math.min(i + pasted.length, 5);
+                digitRefs.current[next]?.focus();
+              }}
+              className="input-pin join-digit-input"
+              aria-label={`PIN character ${i + 1}`}
+              aria-describedby={error ? "join-pin-help join-pin-error" : "join-pin-help"}
+              aria-invalid={error.startsWith("Game not found") || error === "Enter the full 6-character PIN"}
+            />
           ))}
         </div>
 

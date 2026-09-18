@@ -57,7 +57,8 @@ export async function fetchPhoenixSession(pin: string) {
 
   if (!response.ok) {
     const body = await response.json().catch(() => ({})) as { error?: string };
-    throw new Error(body.error || "Could not load realtime session.");
+    const err = Object.assign(new Error(body.error || "Could not load realtime session."), { status: response.status });
+    throw err;
   }
 
   return response.json() as Promise<{ session: Record<string, unknown> }>;
