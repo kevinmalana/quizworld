@@ -1,13 +1,11 @@
 import { createClient } from "@supabase/supabase-js";
 import { unstable_cache } from "next/cache";
-import { calcLevel } from "@/components/study/study-session-panels";
-import type { QuizWithCreator } from "@/components/explore/explore-quiz-card";
-import { fetchCatalogPage } from "@/lib/catalog-discovery";
+import { fetchCatalogPage, type CatalogRow } from "@/lib/catalog-discovery";
 
 const PAGE_SIZE = 24;
 
 export type InitialExploreCatalog = {
-  quizzes: QuizWithCreator[];
+  quizzes: CatalogRow[];
   totalCount: number;
 };
 
@@ -19,56 +17,14 @@ async function fetchInitialExploreCatalog(category = "All"): Promise<InitialExpl
   const supabase = createClient(url, anonKey, {
     auth: { autoRefreshToken: false, detectSessionInUrl: false, persistSession: false },
   });
-
-  let result;
-  try { result = await fetchCatalogPage(supabase, { category, pageSize: PAGE_SIZE }); }
-  catch { return null; }
-  const { quizzes: data, totalCount: count } = result;
-
-  const creatorIds = [...new Set(data.map((quiz) => quiz.creator_id).filter(Boolean))] as string[];
-  const creatorMap: Record<string, {
-    name: string;
-    username: string;
-    avatar: string;
-    level: number;
-    levelTitle: string;
-  }> = {};
-
-  if (creatorIds.length > 0) {
-    const { data: profiles, error: profilesError } = await supabase
-      .from("profiles")
-      .select("id, username, display_name, avatar, total_xp")
-      .in("id", creatorIds);
-
-    if (!profilesError && profiles) {
-      for (const profile of profiles) {
-        const level = calcLevel((profile.total_xp as number) ?? 0);
-        creatorMap[profile.id] = {
-          name: profile.display_name || profile.username || "",
-          username: profile.username || "",
-          avatar: profile.avatar || "👤",
-          level: level.level,
-          levelTitle: level.title,
-        };
-      }
-    }
-  }
-
-  const quizzes = data.map((quiz) => ({
-    ...quiz,
-    creator_name: creatorMap[quiz.creator_id]?.name,
-    creator_display_name: creatorMap[quiz.creator_id]?.name,
-    creator_username: creatorMap[quiz.creator_id]?.username,
-    creator_avatar: creatorMap[quiz.creator_id]?.avatar,
-    creator_level: creatorMap[quiz.creator_id]?.level,
-    creator_level_title: creatorMap[quiz.creator_id]?.levelTitle,
-  })) as unknown as QuizWithCreator[];
-
-  return { quizzes, totalCount: count ?? quizzes.length };
+  try {
+    const { quizzes, totalCount } = await fetchCatalogPage(supabase, { category, pageSize: PAGE_SIZE });
+    return { quizzes, totalCount };
+  } catch { return null; }
 }
 
 export const getInitialExploreCatalog = unstable_cache(
   fetchInitialExploreCatalog,
-  ["explore-initial-catalog-v1"],
+  ["explore-initial-catalog-v2"],
   { revalidate: 120 }
 );
