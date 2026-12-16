@@ -7,6 +7,7 @@ type LaunchHostedSessionArgs = {
   authToken: string;
   hostId: string;
   playAsHost: boolean;
+  isCurrent: () => boolean;
 };
 
 export async function launchHostedSession({
@@ -14,8 +15,10 @@ export async function launchHostedSession({
   authToken,
   hostId,
   playAsHost,
+  isCurrent,
 }: LaunchHostedSessionArgs) {
   const response = await createPhoenixSession(payload, authToken);
+  if (!isCurrent()) throw new Error("Host account changed.");
   const pin = response.session?.pin;
 
   if (!response.host_token || !pin) throw new Error("Could not start game session.");
