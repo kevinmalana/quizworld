@@ -21,7 +21,7 @@ test('study keeps focus, scopes personal reads and ignores stale search, paging 
         export const useAuth = () => ({user:window.identity ? {id:window.identity} : null, loading:false});
         export const supabase = {from(table){
           let head=false, ids, term='';
-          return { select(_,options){head=options?.head;return this},is(){return this},eq(){return this},order(){return this},or(){return this},
+          return { select(_,options){head=options?.head;return this},is(){return this},eq(){return this},order(){return this},or(value){if(value.includes('ilike'))term=value;return this},
             ilike(_,text){term=text;return this},in(key,list){if(key==='id')ids=list;return this},limit(){return this},maybeSingle(){return this},
             then(done){
               if(table!=='quizzes'||ids){
@@ -50,6 +50,7 @@ test('study keeps focus, scopes personal reads and ignores stale search, paging 
   assert.equal(await p.evaluate('document.activeElement.type'),'search');
   await p.keyboard.type('graphy'); await sent(2);
   assert.equal(await search.inputValue(),'Geography');
+  assert.match(await p.evaluate<string>('window.requests[2].term'), /category\.ilike/);
   await reply(2,'Geography 1'); await p.getByText('Geography 1').waitFor();
   await reply(1,null);
   const more = p.getByRole('button',{name:'Load more study sets'});

@@ -9,7 +9,7 @@ import { StudyStatsDashboard, type StudyProgressRow, type StudySessionRow } from
 import { calcLevel } from "@/components/study/study-session-panels";
 import { CATEGORY_COLORS } from "@/lib/shared";
 import { buildLoginHref } from "@/lib/auth/redirects";
-import { canonicalizeCategory, categoryVariants, formatCatalogCount, mergeCatalogPage } from "@/lib/catalog-discovery";
+import { catalogSearchFilter, normalizeCatalogSearch, canonicalizeCategory, categoryVariants, formatCatalogCount, mergeCatalogPage } from "@/lib/catalog-discovery";
 
 const STUDY_PAGE_SIZE = 24;
 const STUDY_CATEGORIES = ["All", ...new Set(Object.keys(CATEGORY_COLORS).map(canonicalizeCategory))];
@@ -76,7 +76,7 @@ function StudyLibrary({ userId }: { userId?: string }) {
   const [loading, setLoading] = useState(true);
   const [quizError, setQuizError] = useState<string | null>(null);
   const [search, setSearch] = useState("");
-  const term = search.trim();
+  const term = normalizeCatalogSearch(search);
   const [activeCategory, setActiveCategory] = useState("All");
 
   const loadCatalogPage = useCallback(async (append: boolean) => {
@@ -105,9 +105,10 @@ function StudyLibrary({ userId }: { userId?: string }) {
         query = query.eq("is_public", true);
         countQuery = countQuery.eq("is_public", true);
       }
-      if (term) {
-        query = query.ilike("title", `%${term}%`);
-        countQuery = countQuery.ilike("title", `%${term}%`);
+      const filter = catalogSearchFilter(term);
+      if (filter) {
+        query = query.or(filter);
+        countQuery = countQuery.or(filter);
       }
       if (activeCategory !== "All") {
         const variants = categoryVariants(activeCategory);
@@ -235,13 +236,15 @@ function StudyLibrary({ userId }: { userId?: string }) {
   const allCategories = STUDY_CATEGORIES;
 
   const filteredQuizzes = useMemo(() => {
-    const query = search.trim().toLowerCase();
-    return quizzes.filter((quiz) => {
-      const matchesSearch = !query || quiz.title.toLowerCase().includes(query) || quiz.category.toLowerCase().includes(query);
-      const matchesCategory = activeCategory === "All" || canonicalizeCategory(quiz.category) === activeCategory;
-      return matchesSearch && matchesCategory;
+    // Catalog rows already satisfy the database filter. Rechecking their normalized
+    // display categories would hide matches on legacy aliases. Only filter extras.
+    const extras = assigned.filter(quiz => {
+      const matchesSearch = !term || normalizeCatalogSearch(quiz.title).includes(term)
+        || categoryVariants(quiz.category).some(alias => normalizeCatalogSearch(alias).includes(term));
+      return matchesSearch && (activeCategory === "All" || quiz.category === activeCategory);
     });
-  }, [quizzes, search, activeCategory]);
+    return mergeCatalogPage(extras, catalog);
+  }, [assigned, catalog, term, activeCategory]);
 
   const studiedQuizzes = filteredQuizzes.filter((quiz) => progressByQuizId.has(quiz.id));
   const assignedQuizzes = filteredQuizzes.filter((quiz) => assignedQuizIds.has(quiz.id) && !progressByQuizId.has(quiz.id));
@@ -321,7 +324,7 @@ function StudyLibrary({ userId }: { userId?: string }) {
         )}
         {!loading && !quizError && (
           <p className="study-filter-results" aria-live="polite">
-            {assigned.length ? `Showing ${filteredQuizzes.length} study set${filteredQuizzes.length === 1 ? "" : "s"} including assignments` : formatCatalogCount(catalog.length, totalCount, "study set")}
+            {assigned.length ? `Showing ${filteredQuizzes.length} study set${filteredQuizzes.length === 1 ? "" : "s"}` : formatCatalogCount(catalog.length, totalCount, "study set")}
           </p>
         )}
 
