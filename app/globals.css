@@ -1192,6 +1192,10 @@ body.qw-present-live-route main {
   margin-bottom: 1rem;
 }
 
+.join-room-row { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .25rem; margin-bottom: .5rem; }
+.join-room-row .eyebrow { margin: 0; }
+.join-room-row button { min-height: 44px; font-size: .875rem; text-decoration: underline; text-underline-offset: 3px; }
+
 .join-title {
   font-size: 2rem;
   line-height: 1.15;
