@@ -6,7 +6,8 @@ import Link from "next/link";
 import { supabase } from "@/lib/supabase/client";
 import { useAuth } from "@/components/supabase-provider";
 import { calcLevel } from "@/components/study/study-session-panels";
-import { ExploreQuizCard, type QuizWithCreator } from "@/components/explore/explore-quiz-card";
+import { ExploreQuizCard } from "@/components/explore/explore-quiz-card";
+import { CATALOG_QUIZ_SELECT, type CatalogRow } from "@/lib/catalog-discovery";
 import "@/styles/social.css";
 
 type PublicProfile = {
@@ -20,14 +21,6 @@ type PublicProfile = {
   is_admin: boolean;
 };
 
-type PublicQuiz = {
-  id: string;
-  title: string;
-  category: string;
-  plays: number;
-  emoji: string | null;
-  color: string | null;
-};
 
 type PublicAchievement = {
   slug: string;
@@ -40,7 +33,7 @@ export default function PublicProfilePage() {
   const { username } = useParams<{ username: string }>();
   const { user } = useAuth();
   const [profile, setProfile] = useState<PublicProfile | null>(null);
-  const [quizzes, setQuizzes] = useState<PublicQuiz[]>([]);
+  const [quizzes, setQuizzes] = useState<CatalogRow[]>([]);
   const [achievements, setAchievements] = useState<PublicAchievement[]>([]);
   const [friendStatus, setFriendStatus] = useState<"none" | "pending" | "friends">("none");
   const [loading, setLoading] = useState(true);
@@ -62,7 +55,7 @@ export default function PublicProfilePage() {
       setProfile(profileData as PublicProfile);
 
       const [quizRes, achRes] = await Promise.all([
-        supabase.from("quizzes").select("id, title, category, plays, emoji, color").eq("creator_id", profileData.id).eq("is_public", true).is("archived_at", null).order("plays", { ascending: false }).limit(6),
+        supabase.from("quizzes").select(CATALOG_QUIZ_SELECT).eq("creator_id", profileData.id).eq("is_public", true).is("archived_at", null).order("plays", { ascending: false }).limit(6),
         supabase.from("user_achievements").select("achievement_slug, earned_at, achievements(name, icon)").eq("user_id", profileData.id).order("earned_at", { ascending: false }),
       ]);
 
@@ -192,18 +185,14 @@ export default function PublicProfilePage() {
             {quizzes.map(q => (
               <ExploreQuizCard
                 key={q.id}
-                quiz={{
-                  ...q,
-                  questions: [],
-                  is_public: true,
-                  archived_at: null,
-                  creator_id: profile!.id,
-                  creator_display_name: profile!.display_name,
-                  creator_username: profile!.username,
-                  creator_avatar: profile!.avatar,
-                  creator_level: calcLevel(profile!.total_xp).level,
-                  creator_level_title: calcLevel(profile!.total_xp).title,
-                } as unknown as QuizWithCreator}
+                quiz={q}
+                creator={{
+                  name: profile.display_name || profile.username,
+                  username: profile.username,
+                  avatar: profile.avatar || "👤",
+                  level: lv.level,
+                  levelTitle: lv.title,
+                }}
               />
             ))}
           </div>
