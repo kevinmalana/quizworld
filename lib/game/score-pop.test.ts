@@ -40,3 +40,17 @@ test("score pop is anchored under the header so it never covers the reveal list"
   const lastPositioned = rules.findLastIndex(r => /\b(top|bottom):/.test(r));
   assert.ok(anchored >= 0 && anchored === lastPositioned, "the last rule that positions the pop anchors it under the header");
 });
+
+test("right/wrong feedback glows at the screen edge without covering the reveal list", () => {
+  const css = readFileSync(new URL("../../styles/game.css", import.meta.url), "utf8");
+  const tail = css.slice(css.lastIndexOf("Right/wrong feedback"));
+  assert.match(tail, /\.game-feedback-overlay \{ background: none !important;/);
+  assert.match(tail, /\.game-feedback-overlay\.is-correct \{ box-shadow: inset/);
+  assert.match(tail, /\.game-feedback-overlay \.game-feedback-icon \{ position: absolute; width: 1px;/);
+});
+
+test("podium keeps empty places so the winner stays centred with fewer than three players", () => {
+  const panel = readFileSync(new URL("../../components/game/GameFinishedPanel.tsx", import.meta.url), "utf8");
+  assert.equal(panel.match(/className="game-podium-slot is-empty" aria-hidden="true"/g)?.length, 2);
+  assert.doesNotMatch(panel, /if \(!(player|team)\) return null;/);
+});

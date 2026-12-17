@@ -40,6 +40,8 @@ function JoinForm({ rawPin }: { rawPin: string }) {
   const submitting = useRef(false);
   const [slow, setSlow] = useState(false);
   const editingPin = useRef(false);
+  const lookupPin = useRef<(() => void) | null>(null);
+  const autoLookup = useRef(false);
 
   useEffect(() => {
     if (step === "pin" && editingPin.current) {
@@ -61,6 +63,13 @@ function JoinForm({ rawPin }: { rawPin: string }) {
     if (existing?.playerId && existing?.playerToken) {
       setJoining(true); // show spinner during redirect
       router.replace(`/game/${initialPin}`);
+      return;
+    }
+    // A PIN from the home page or a shared link is checked straight away, so the
+    // player lands on the nickname step instead of confirming the same PIN again.
+    if (!autoLookup.current) {
+      autoLookup.current = true;
+      lookupPin.current?.();
     }
   }, [initialPin, router]);
 
@@ -156,6 +165,8 @@ function JoinForm({ rawPin }: { rawPin: string }) {
       }
     }
   };
+
+  lookupPin.current = handlePinSubmit;
 
   const handleJoinSubmit = async () => {
     if (submitting.current || joining) return;

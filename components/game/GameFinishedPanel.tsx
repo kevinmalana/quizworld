@@ -139,7 +139,8 @@ export function GameFinishedPanel({
           <div className="game-podium">
             {PODIUM_ORDER.map((playerIndex, slotIndex) => {
               const player = leaderboard[playerIndex];
-              if (!player) return null;
+              // Empty slot keeps its width so the winner stays in the middle.
+              if (!player) return <div key={`empty-${slotIndex}`} className="game-podium-slot is-empty" aria-hidden="true" />;
               const isWinner = slotIndex === 1;
               const wasEliminated = eliminated.includes(player.id);
               return (
@@ -163,7 +164,7 @@ export function GameFinishedPanel({
         {gameMode === "team" && teamList.length > 0 && (
           <div className="game-podium">
             {[teamList[1], teamList[0], teamList[2]].map((team, slotIndex) => {
-              if (!team) return null;
+              if (!team) return <div key={`empty-${slotIndex}`} className="game-podium-slot is-empty" aria-hidden="true" />;
               const ranks = [1, 0, 2] as const;
               const rank = ranks[slotIndex];
               return (
