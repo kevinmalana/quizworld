@@ -1018,3 +1018,16 @@ body:has(.play-focus) main { background: radial-gradient(120% 60% at 50% 0%, #e9
   .game-answer-btn, .game-reveal-item, .game-leaderboard-row, .game-podium-bar, .game-podium-slot > *, .game-streak, .countdown-ring-value { animation: none !important; }
   .countdown-ring-fill { transition: none; }
 }
+
+/* Score pop sits under the header, clear of the reveal list and the "Your answer" row */
+.game-score-pop { top: calc(var(--nav-height, 64px) + 14px); bottom: auto; animation: scorePopTop 1.5s cubic-bezier(.22,1,.36,1) forwards; }
+@keyframes scorePopTop {
+  0%   { transform: translateX(-50%) translateY(-14px) scale(.7); opacity: 0; }
+  18%  { transform: translateX(-50%) translateY(0) scale(1.08); opacity: 1; }
+  75%  { transform: translateX(-50%) translateY(0) scale(1); opacity: 1; }
+  100% { transform: translateX(-50%) translateY(-10px) scale(.96); opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .game-score-pop { animation: scorePopFade 1.5s linear forwards; transform: translateX(-50%); }
+  @keyframes scorePopFade { 0%, 80% { opacity: 1; } 100% { opacity: 0; } }
+}

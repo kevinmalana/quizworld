@@ -32,3 +32,11 @@ test("score pop and right/wrong flash render on the reveal screen, where they ar
   assert.match(reveal.slice(0, 1500), /game-feedback-overlay/);
   assert.doesNotMatch(active, /game-score-pop|game-feedback-overlay/);
 });
+
+test("score pop is anchored under the header so it never covers the reveal list", () => {
+  const css = readFileSync(new URL("../../styles/game.css", import.meta.url), "utf8");
+  const rules = [...css.matchAll(/\.game-score-pop \{([^}]*)\}/g)].map(m => m[1]);
+  const anchored = rules.findLastIndex(r => /top: calc\(var\(--nav-height/.test(r) && /bottom: auto/.test(r));
+  const lastPositioned = rules.findLastIndex(r => /\b(top|bottom):/.test(r));
+  assert.ok(anchored >= 0 && anchored === lastPositioned, "the last rule that positions the pop anchors it under the header");
+});
