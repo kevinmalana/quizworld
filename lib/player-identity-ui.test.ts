@@ -8,7 +8,7 @@ Object.assign(globalThis, { React });
 test('player identity uses a native submit form, labelled nickname and named selected avatars', () => {
   const html = renderToStaticMarkup(React.createElement(PlayerIdentityForm, {
     pin: '123456', nickname: 'Alex', avatar: '🦁', error: 'Try again', joining: false,
-    onNicknameChange() {}, onAvatarChange() {}, onSubmit() {},
+    onChangePin() {}, onNicknameChange() {}, onAvatarChange() {}, onSubmit() {},
   }));
   assert.match(html, /<form/);
   assert.match(html, /<label[^>]*for="player-nickname"[^>]*>Nickname/);

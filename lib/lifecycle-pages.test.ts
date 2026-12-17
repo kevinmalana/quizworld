@@ -31,7 +31,19 @@ async function fixture(kind: 'study' | 'present', run: (page: Page) => Promise<v
     'next/link': `import React from 'react';export default p=><a {...p}/>;`,
     'next/navigation': `export const useParams=()=>({code:window.code});const router={push(){}};export const useRouter=()=>router;`,
     '@/components/supabase-provider': `export const useAuth=()=>({user:window.user,loading:false});`,
-    '@/lib/supabase/client': `export const supabase={from(table){const filters=[];let head=false;const q={select(s,o){head=o?.head;return q},eq(k,v){filters.push(r=>r[k]===v);return q},is(k,v){filters.push(r=>r[k]===v);return q},in(k,v){filters.push(r=>v.includes(r[k]));return q},or(){return q},order(){return q},limit(){return q},ilike(k,v){filters.push(r=>r[k].toLowerCase().includes(v.replaceAll('%','').toLowerCase()));return q},maybeSingle(){return q},then(resolve){window.queries.push({table,head});const data=(window.rows[table]||[]).filter(r=>filters.every(f=>f(r)));return Promise.resolve({data:table==='profiles'?data[0]:data,count:data.length}).then(resolve)}};return q}};`,
+    '@/lib/supabase/client': `export const supabase={from(table){const filters=[];let head=false;const q={select(s,o){head=o?.head;return q},eq(k,v){filters.push(r=>r[k]===v);return q},is(k,v){filters.push(r=>r[k]===v);return q},in(k,v){filters.push(r=>v.includes(r[k]));return q},or(expression){
+      if(expression.startsWith('is_public.eq.')){
+        filters.push(row=>row.is_public || row.creator_id===window.user.id);
+      }else{
+        const choices=expression.split(',').map(clause=>{
+          const [field,pattern]=clause.split('.ilike.');
+          const value=JSON.parse(pattern).toLowerCase();
+          return row=>value.startsWith('%') ? row[field].toLowerCase().includes(value.slice(1,-1)) : row[field].toLowerCase()===value;
+        });
+        filters.push(row=>choices.some(matches=>matches(row)));
+      }
+      return q;
+    },order(){return q},limit(){return q},ilike(k,v){filters.push(r=>r[k].toLowerCase().includes(v.replaceAll('%','').toLowerCase()));return q},maybeSingle(){return q},then(resolve){window.queries.push({table,head});const data=(window.rows[table]||[]).filter(r=>filters.every(f=>f(r)));return Promise.resolve({data:table==='profiles'?data[0]:data,count:data.length}).then(resolve)}};return q}};`,
     '@/lib/presentation/client': `export const readParticipantSession=()=>window.participant||null;export const readPresenterToken=()=> 'local-fixture-token';export const fetchPhoenixPresentation=(code)=>{window.calls.push(code);return window.fetchPresentation(code)};export const fetchPhoenixSlideActivity=(code,id)=>{window.activities++;return Promise.resolve({responses:[],questions:[],own_response:((window.answers)||{})[id]?{id:'own-'+id}:((window.recoveredResponses||{})[id]||null)})};`,
     '@/lib/presentation/presentation-socket': `export function subscribeToPresentation(o){window.subscriptions.push(o);const outcome=()=>window.nextOutcome||{status:'confirmed'};const c={disconnect(){window.disconnects++},nextSlide:async()=>{window.commands.push('next');return outcome()},prevSlide:async()=>outcome(),gotoSlide:async()=>outcome(),setResultsHidden:async()=>outcome(),revealQuizAnswers:async()=>outcome(),endPresentation(){o.callbacks.onPresentationEnded();return outcome()},submitResponse:async(id)=>{window.submissions++;const result=await(window.submitPromise||outcome());if(result.status==='confirmed')window.answers[id]=true;return result},submitQna:async()=>outcome(),upvoteQna:async()=>outcome()};return c}`
   };
@@ -52,7 +64,7 @@ async function fixture(kind: 'study' | 'present', run: (page: Page) => Promise<v
     await page.addScriptTag({content:'window.__name = (fn) => fn; window.process={env:{}};'});
     await page.evaluate(()=>{
       const w=window as unknown as FixtureWindow;w.user={id:'owner'};w.code='A';w.queries=[];w.calls=[];w.commands=[];w.activities=0;w.submissions=0;w.subscriptions=[];w.disconnects=0;w.answers={};w.participant=null;w.nextOutcome=null;
-      const quiz=(id:string,archived_at:string|null)=>({id,title:id,archived_at,category:'Science & Nature',created_at:'2026-01-01',questions:[{id:'q'}]});
+      const quiz=(id:string,archived_at:string|null)=>({id,title:id,creator_id:'owner',is_public:false,archived_at,category:'Science & Nature',created_at:'2026-01-01',questions:[{id:'q'}]});
       w.rows={quizzes:[quiz('archived assigned quiz','2026-01-02'),quiz('available private quiz',null)],study_progress:[{user_id:'owner',quiz_id:'archived assigned quiz',questions_studied:4,correct:3,mastery:75,last_studied:'2026-01-01'}],study_sessions:[{user_id:'owner',id:'session',xp_earned:295,correct:3,total:4,created_at:'2026-01-01'}],profiles:[{id:'owner',total_xp:295}],classroom_members:[{user_id:'owner',classroom_id:'class'}],classroom_assignments:[{classroom_id:'class',quiz_id:'archived assigned quiz'}]};
       w.presentation=(code:string,status='live')=>({presentation:{title:'Deck '+code,creator_id:'owner',run_id:'run-'+code,join_code:'123456',status,slides:[{id:'slide-'+code,slide_type:'content',order_index:0,content:{title:'Content '+code}}]}});
       w.fetchPresentation=(code:string)=>Promise.resolve(w.presentation(code));
@@ -132,10 +144,17 @@ test('Late old-room snapshot and channel callbacks cannot overwrite new room',as
 test('Unavailable Study rows stay absent and search reports no matches',async()=>fixture('study',async page=>{
   await page.getByRole('heading',{name:/Study Hall/}).waitFor();
   assert.equal(await page.getByRole('link',{name:'Resume',exact:true}).count(),0);
-  await page.getByPlaceholder('Search study sets...').fill('no-such-set');
-  await page.getByText('No matching quizzes',{exact:true}).waitFor();
+  const search=page.getByPlaceholder('Search study sets...');
+  const visible=page.getByText('available private quiz',{exact:true});
+  await visible.waitFor();
+  await search.fill('no-such-set');
+  await page.getByRole('heading',{name:'No matching study sets',exact:true}).waitFor();
   assert.equal(await page.getByRole('link',{name:'Study Now',exact:true}).count(),0);
-},async page=>{await page.evaluate(()=>{const w=window as unknown as FixtureWindow;w.rows.quizzes=w.rows.quizzes.filter(r=>r.archived_at===null);});}));
+  await page.getByRole('button',{name:'Clear filters',exact:true}).click();
+  await visible.waitFor();
+  assert.equal(await search.inputValue(),'');
+  assert.equal(await page.getByText('archived assigned quiz',{exact:true}).count(),0);
+}));
 
 test('Live reconnect continues polling after transient failure',async()=>fixture('present',async page=>{
   await page.waitForFunction(()=>(window as unknown as FixtureWindow).subscriptions.length===1);

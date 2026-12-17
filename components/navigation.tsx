@@ -43,6 +43,15 @@ export function Navigation() {
     });
   }, [user]);
 
+  // Navigating to the same URL replaces the history state that restores
+  // Explore filters on Back. Let modified clicks open a new tab as usual.
+  function onExploreNavigate(event: { preventDefault(): void }) {
+    if (pathname !== "/explore") return;
+    event.preventDefault();
+    setMenuOpen(false);
+    window.scrollTo({ top: 0, behavior: "instant" });
+  }
+
   const handleSignOut = async () => {
     await supabase.auth.signOut();
     router.push("/");
@@ -73,7 +82,7 @@ export function Navigation() {
             <Link prefetch={false} href="/host" className={`nav-item ${pathname === "/host" ? "active" : ""}`} aria-current={pathname === "/host" ? "page" : undefined}>
               <span>Host</span>
             </Link>
-            <Link prefetch={false} href="/explore" className={`nav-item ${pathname === "/explore" ? "active" : ""}`}>
+            <Link prefetch={false} href="/explore" onNavigate={onExploreNavigate} className={`nav-item ${pathname === "/explore" ? "active" : ""}`}>
               <span className="nav-symbol" aria-hidden="true">🔍</span>
               <span>Explore</span>
             </Link>
@@ -144,7 +153,7 @@ export function Navigation() {
             <div className="mobile-links" style={{ padding: "1rem" }}>
               <Link prefetch={false} href="/join" className="mobile-link">Join with a PIN</Link>
               <Link prefetch={false} href="/host" className="mobile-link">Host a game</Link>
-              <Link prefetch={false} href="/explore" className="mobile-link">🔍 Explore</Link>
+              <Link prefetch={false} href="/explore" onNavigate={onExploreNavigate} className="mobile-link">🔍 Explore</Link>
               <Link prefetch={false} href="/study" className="mobile-link">📖 Study</Link>
               <Link prefetch={false} href="/leaderboard" className="mobile-link">🏆 Leaderboard</Link>
               <Link prefetch={false} href="/friends" className="mobile-link">👥 Friends</Link>

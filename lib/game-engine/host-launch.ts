@@ -1,4 +1,5 @@
 import { createPhoenixSession } from "@/lib/game-engine/client";
+import { gameCommandError } from "@/lib/game/command-errors";
 import { writeHostSession } from "@/lib/host-session";
 import { writePlayerSession } from "@/lib/player-session";
 
@@ -7,6 +8,7 @@ type LaunchHostedSessionArgs = {
   authToken: string;
   hostId: string;
   playAsHost: boolean;
+  isCurrent: () => boolean;
 };
 
 export async function launchHostedSession({
@@ -14,20 +16,26 @@ export async function launchHostedSession({
   authToken,
   hostId,
   playAsHost,
+  isCurrent,
 }: LaunchHostedSessionArgs) {
   const response = await createPhoenixSession(payload, authToken);
-  const pin = response.session?.pin;
+  if (!isCurrent()) throw new Error("Host account changed.");
+  const pin = response?.session?.pin;
+  const hostToken = response?.host_token;
+  const player = response?.host_player;
 
-  if (!response.host_token || !pin) throw new Error("Could not start game session.");
-  if (playAsHost && (!response.host_player?.player_id || !response.host_player.player_token)) {
-    throw new Error("Could not add you as a player. Please try again.");
+  if (typeof pin !== "string" || !/^[A-Za-z0-9]{6}$/.test(pin) ||
+      typeof hostToken !== "string" || !hostToken.trim() ||
+      (playAsHost && (typeof player?.player_id !== "string" || !player.player_id.trim() ||
+        typeof player.player_token !== "string" || !player.player_token.trim()))) {
+    throw gameCommandError({ reason: "unavailable" });
   }
 
-  writeHostSession(pin, { hostId, hostToken: response.host_token });
-  if (response.host_player?.player_id && response.host_player.player_token) {
+  writeHostSession(pin, { hostId, hostToken });
+  if (playAsHost && player?.player_id && player.player_token) {
     writePlayerSession(pin, {
-      playerId: response.host_player.player_id,
-      playerToken: response.host_player.player_token,
+      playerId: player.player_id,
+      playerToken: player.player_token,
     });
   }
 

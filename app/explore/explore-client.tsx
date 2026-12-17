@@ -1,25 +1,23 @@
 "use client";
 
 import Link from "next/link";
-import { useState, useEffect, useMemo, useCallback, useRef } from "react";
+import { useState, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { supabase } from "@/lib/supabase/client";
-import { useAuth } from "@/components/supabase-provider";
-import { calcLevel } from "@/components/study/study-session-panels";
 
-import { CATEGORY_COLORS, CATEGORY_EMOJIS } from "@/lib/shared";
-import { canonicalizeCategory, catalogQuestionCount, formatCatalogCount, mergeCatalogPage, fetchCatalogPage, normalizeCatalogSearch, catalogCursorForRow, type CatalogCursor } from "@/lib/catalog-discovery";
+import { CATEGORY_EMOJIS } from "@/lib/shared";
+import { canonicalizeCategory, catalogQuestionCount, formatCatalogCount, mergeCatalogPage, fetchCatalogPage, normalizeCatalogSearch, catalogCursorForRow, type CatalogRow, type CatalogSort } from "@/lib/catalog-discovery";
 import { formatPlayCount, playCountTitle, MOST_PLAYED_SORT_HINT, PLAY_COUNTER_PROVENANCE, PLAY_COUNTER_SUMMARY } from "@/lib/catalog-metrics";
-import { ExploreQuizCard, type QuizWithCreator } from "@/components/explore/explore-quiz-card";
+import { ExploreQuizCard } from "@/components/explore/explore-quiz-card";
 import { type CategoryFamilyId } from "@/lib/category-families";
 import type { InitialExploreCatalog } from "@/lib/catalog-server";
+import { fetchExploreCreators, type ExploreCreator } from "@/lib/explore-creators";
+import { currentExploreEntry, exploreScope, getExploreEntry, rememberExploreEntry, rememberExploreScroll, type ExploreFilters, type ExploreResults } from "@/lib/explore-navigation";
 
-const CATEGORY_LIST = ["All", ...new Set(Object.keys(CATEGORY_COLORS).map(canonicalizeCategory))];
 const PAGE_SIZE = 24;
 
-type SortMode = "popular" | "newest" | "az" | "za";
 type FailedCatalogRequest = { append: boolean; options: Parameters<typeof fetchCatalogPage>[1] };
 
-const SORT_OPTIONS: { value: SortMode; label: string; icon: string }[] = [
+const SORT_OPTIONS: { value: CatalogSort; label: string; icon: string }[] = [
   { value: "popular", label: "Most Played", icon: "🔥" },
   { value: "newest", label: "Newest", icon: "✨" },
   { value: "az", label: "A → Z", icon: "🔤" },
@@ -94,10 +92,12 @@ function SurpriseModal({
   quiz,
   onSkip,
   onClose,
+  onNavigate,
 }: {
-  quiz: QuizWithCreator;
+  quiz: CatalogRow;
   onSkip: () => void;
   onClose: () => void;
+  onNavigate: () => void;
 }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   useEffect(() => { dialogRef.current?.showModal(); }, []);
@@ -189,6 +189,7 @@ function SurpriseModal({
             className="btn btn-primary"
             style={{ flex: 1, textAlign: "center" }}
             onClick={onClose}
+            onNavigate={onNavigate}
           >
             View quiz
           </Link>
@@ -241,7 +242,7 @@ function SuperCategorySelector({
           <span className="explore-family-hint">Browse everything</span>
         </button>
 
-        {SUPER_CATEGORIES.map((sc, index) => {
+        {SUPER_CATEGORIES.map((sc) => {
           const isExpanded = expandedSuperCat === sc.id;
           const hasActiveSub = activeSuperCat === sc.id;
           return (
@@ -306,133 +307,168 @@ function ExplorePageContent({
   initialCategory: string;
   initialSearch?: string;
 }) {
-  const { user } = useAuth();
-  const seededCatalog = initialCatalog;
-  const [quizzes, setQuizzes] = useState<QuizWithCreator[]>(seededCatalog?.quizzes ?? []);
-  const [search, setSearch] = useState(initialSearch);
+  const [filters, setFilters] = useState<ExploreFilters>(() => ({
+    search: initialSearch,
+    category: initialCategory === "All" ? "All" : canonicalizeCategory(initialCategory),
+    sort: "popular",
+  }));
+  const { search, category: activeCategory, sort: sortMode } = filters;
+  const scope = exploreScope(filters);
+  const [results, setResults] = useState<ExploreResults | null>(() => {
+    if (!initialCatalog) return null;
+    const { quizzes, totalCount } = initialCatalog;
+    const last = quizzes.at(-1);
+    return { quizzes, totalCount, loadedCount: quizzes.length, hasMore: Boolean(last && quizzes.length < totalCount),
+      nextCursor: last ? catalogCursorForRow("popular", last) : null };
+  });
   const searchInputRef = useRef<HTMLInputElement>(null);
-  const normalizedSearch = normalizeCatalogSearch(search);
-  const [activeCategory, setActiveCategory] = useState(
-    CATEGORY_LIST.includes(canonicalizeCategory(initialCategory)) && initialCategory !== "All"
-      ? canonicalizeCategory(initialCategory) : "All"
-  );
-  const [sortMode, setSortMode] = useState<SortMode>("popular");
-  const [loading, setLoading] = useState(!seededCatalog);
+  const [loading, setLoading] = useState(!initialCatalog);
   const [loadingMore, setLoadingMore] = useState(false);
   const [fetchError, setFetchError] = useState<string | null>(null);
   const [failedRequest, setFailedRequest] = useState<FailedCatalogRequest | null>(null);
-  const [hasMore, setHasMore] = useState(Boolean(seededCatalog && seededCatalog.quizzes.length < seededCatalog.totalCount));
-  const [totalCount, setTotalCount] = useState(seededCatalog?.totalCount ?? 0);
-  const skipInitialFetchRef = useRef(Boolean(seededCatalog));
+  const [entry, setEntry] = useState<string | null>(null);
+  const [topicsOpen, setTopicsOpen] = useState(false);
+  const restoreScroll = useRef<number | null>(null);
+  const skipInitialFetchRef = useRef(initialCatalog ? scope : null);
   const requestVersion = useRef(0);
-  const loadedCount = useRef(seededCatalog?.quizzes.length ?? 0);
-  const catalogCursor = useRef<CatalogCursor | null>(null);
-  const seedLast = seededCatalog?.quizzes.at(-1);
-  if (skipInitialFetchRef.current && seedLast) catalogCursor.current = catalogCursorForRow("popular", {
-    id: seedLast.id, title: seedLast.title, plays: seedLast.plays, created_at: "",
-  });
-  const [surpriseQuiz, setSurpriseQuiz] = useState<QuizWithCreator | null>(null);
-  const [surprisePool, setSurprisePool] = useState<QuizWithCreator[]>([]);
+  const pendingPage = useRef(false);
+  const creatorRequests = useRef(new Set<string>());
+  const [creators, setCreators] = useState(new Map<string, ExploreCreator>());
+  const [surpriseQuiz, setSurpriseQuiz] = useState<CatalogRow | null>(null);
+  const quizzes = results?.quizzes ?? [];
+  const hasMore = results?.hasMore ?? false;
+  const totalCount = results?.totalCount ?? 0;
+
+  useLayoutEffect(() => {
+    const { id, snapshot } = getExploreEntry();
+    if (snapshot) {
+      skipInitialFetchRef.current = snapshot.results ? exploreScope(snapshot.filters) : null;
+      restoreScroll.current = snapshot.scrollY;
+      setFilters(snapshot.filters);
+      setResults(snapshot.results);
+      setTopicsOpen(snapshot.topicsOpen);
+      setLoading(!snapshot.results);
+      setLoadingMore(false);
+      setFetchError(null);
+      setFailedRequest(null);
+    }
+    setEntry(id);
+    const saveScroll = () => { if (restoreScroll.current === null) rememberExploreScroll(id); };
+    window.addEventListener("scroll", saveScroll, { passive: true });
+    return () => {
+      window.removeEventListener("scroll", saveScroll);
+      ++requestVersion.current;
+      pendingPage.current = false;
+      creatorRequests.current = new Set();
+    };
+  }, []);
+
+  useLayoutEffect(() => {
+    if (!entry) return;
+    const savedY = restoreScroll.current;
+    rememberExploreEntry(entry, { filters, results, topicsOpen, scrollY: savedY ?? window.scrollY });
+    if (savedY === null || !results) return;
+    // The browser may have restored scroll before pagination was mounted. Apply it after layout.
+    const frame = requestAnimationFrame(() => {
+      restoreScroll.current = null;
+      if (currentExploreEntry() === entry) window.scrollTo({ top: savedY, behavior: "instant" });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [entry, filters, results, topicsOpen]);
+
+  function saveScrollBeforeNavigation() {
+    if (entry) rememberExploreScroll(entry);
+  }
+
+  function changeFilters(change: Partial<ExploreFilters>) {
+    const next = { ...filters, ...change };
+    setFilters(next);
+    if (exploreScope(next) === scope) return;
+    // Invalidate synchronously, including while the next search is debouncing.
+    ++requestVersion.current;
+    pendingPage.current = false;
+    creatorRequests.current = new Set();
+    restoreScroll.current = null;
+    skipInitialFetchRef.current = null;
+    setCreators(new Map());
+    setResults(null);
+    setLoading(true);
+    setLoadingMore(false);
+    setFetchError(null);
+    setFailedRequest(null);
+    setSurpriseQuiz(null);
+  }
 
   async function fetchPage(append: boolean, retry?: FailedCatalogRequest) {
+    if (pendingPage.current) return;
+    pendingPage.current = true;
     const version = ++requestVersion.current;
     const options = retry?.options ?? {
-      search: normalizedSearch, category: activeCategory, sort: sortMode,
-      loadedCount: append ? loadedCount.current : 0,
-      cursor: append ? catalogCursor.current : null, pageSize: PAGE_SIZE,
+      ...filters, loadedCount: append ? results?.loadedCount : 0,
+      cursor: append ? results?.nextCursor : null, pageSize: PAGE_SIZE,
     };
     if (append) setLoadingMore(true);
     else { setLoading(true); setLoadingMore(false); }
     setFetchError(null);
     setFailedRequest(null);
     try {
-      const offset = options.loadedCount ?? 0;
       const result = await fetchCatalogPage(supabase, options);
       if (version !== requestVersion.current) return;
-      const batch = result.quizzes;
-      let withCreator: QuizWithCreator[] = [];
-
-      const creatorIds = [...new Set(batch.map((q: any) => q.creator_id).filter(Boolean))];
-      let creatorMap: Record<string, { name: string; username: string; avatar: string; level: number; levelTitle: string }> = {};
-
-      if (creatorIds.length > 0) {
-        const { data: profiles } = await supabase
-          .from("profiles")
-          .select("id, username, display_name, avatar, total_xp")
-          .in("id", creatorIds);
-        if (profiles) {
-          for (const p of profiles) {
-            const lv = calcLevel((p.total_xp as number) ?? 0);
-            creatorMap[p.id] = {
-              name: p.display_name || p.username || "",
-              username: p.username || "",
-              avatar: p.avatar || "👤",
-              level: lv.level,
-              levelTitle: lv.title,
-            };
-          }
-        }
-      }
-
-      withCreator = batch.map((q: any) => ({
-        ...q,
-        creator_name: creatorMap[q.creator_id]?.name ?? undefined,
-        creator_display_name: creatorMap[q.creator_id]?.name ?? undefined,
-        creator_username: creatorMap[q.creator_id]?.username ?? undefined,
-        creator_avatar: creatorMap[q.creator_id]?.avatar ?? undefined,
-        creator_level: creatorMap[q.creator_id]?.level ?? undefined,
-        creator_level_title: creatorMap[q.creator_id]?.levelTitle ?? undefined,
-      })) as QuizWithCreator[];
-
-      if (version !== requestVersion.current) return;
-      loadedCount.current = offset + batch.length;
-      catalogCursor.current = result.nextCursor;
-      setQuizzes(prev => append ? mergeCatalogPage(prev, withCreator) : withCreator);
-      setTotalCount(result.totalCount);
-      setHasMore(result.hasMore);
+      setResults(previous => ({
+        ...result,
+        quizzes: append && previous ? mergeCatalogPage(previous.quizzes, result.quizzes) : result.quizzes,
+        loadedCount: (options.loadedCount ?? 0) + result.quizzes.length,
+      }));
     } catch {
       if (version === requestVersion.current) {
         setFetchError("Could not load the quiz catalog. Please try again.");
         setFailedRequest({append, options});
       }
     } finally {
-      if (version === requestVersion.current) { setLoading(false); setLoadingMore(false); }
+      if (version === requestVersion.current) {
+        pendingPage.current = false;
+        setLoading(false);
+        setLoadingMore(false);
+      }
     }
   }
 
   useEffect(() => {
-    if (skipInitialFetchRef.current && !normalizedSearch && sortMode === "popular") {
-      skipInitialFetchRef.current = false;
-      return;
-    }
-    skipInitialFetchRef.current = false;
-    // Invalidate old requests immediately, including delayed creator enrichment.
-    ++requestVersion.current;
-    setFailedRequest(null);
-    setFetchError(null);
-    setLoading(true);
-    const timer = setTimeout(() => { void fetchPage(false); }, normalizedSearch ? 300 : 0);
-    return () => { clearTimeout(timer); ++requestVersion.current; };
+    if (!entry || skipInitialFetchRef.current === scope) return;
+    const timer = setTimeout(() => { void fetchPage(false); }, normalizeCatalogSearch(search) ? 300 : 0);
+    return () => clearTimeout(timer);
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [normalizedSearch, activeCategory, sortMode]);
+  }, [entry, scope]);
+
+  useEffect(() => {
+    if (!entry || !results) return;
+    const requested = creatorRequests.current;
+    const ids: string[] = [];
+    for (const { creator_id } of results.quizzes) {
+      if (creator_id && !requested.has(creator_id)) {
+        requested.add(creator_id);
+        ids.push(creator_id);
+      }
+    }
+    if (!ids.length) return;
+    // A page append shares this scope; a replacement search or unmount does not.
+    void fetchExploreCreators(supabase, ids).then(batch => {
+      if (creatorRequests.current !== requested || !batch.size) return;
+      setCreators(previous => new Map([...previous, ...batch]));
+    });
+  }, [entry, results]);
 
   function handleLoadMore() {
     if (!loading && !loadingMore && hasMore) void fetchPage(true);
   }
 
-  useEffect(() => {
-    if (quizzes.length > 0) setSurprisePool(quizzes);
-  }, [quizzes]);
-
   function handleSurpriseMe() {
-    const pool = surprisePool.length > 0 ? surprisePool : quizzes;
-    if (pool.length === 0) return;
-    const idx = Math.floor(Math.random() * pool.length);
-    setSurpriseQuiz(pool[idx]);
+    if (quizzes.length === 0) return;
+    setSurpriseQuiz(quizzes[Math.floor(Math.random() * quizzes.length)]);
   }
 
   function handleSurpriseSkip() {
-    const pool = surprisePool.length > 0 ? surprisePool : quizzes;
+    const pool = quizzes;
     if (pool.length === 0) return;
     // Pick a different quiz
     let idx = Math.floor(Math.random() * pool.length);
@@ -446,14 +482,9 @@ function ExplorePageContent({
 
   const hasActiveFilter = activeCategory !== "All" || search.trim().length > 0;
 
-  // The server query is the single source for matching, counts and ordering.
-  const filtered = quizzes;
-
-  const catalogGridQuizzes = filtered;
-
   const catalogDescription = loading
     ? "Searching across all quizzes…"
-    : formatCatalogCount(filtered.length, totalCount, hasActiveFilter ? "result" : "public quiz");
+    : formatCatalogCount(quizzes.length, totalCount, hasActiveFilter ? "result" : "public quiz");
 
   return (
     <div className="explore-page">
@@ -463,6 +494,7 @@ function ExplorePageContent({
           quiz={surpriseQuiz}
           onSkip={handleSurpriseSkip}
           onClose={() => setSurpriseQuiz(null)}
+          onNavigate={saveScrollBeforeNavigation}
         />
       )}
 
@@ -478,8 +510,8 @@ function ExplorePageContent({
           </p>
 
           <div className="home-hero-actions">
-            <Link prefetch={false} href="/host" className="btn btn-secondary">Host a Game</Link>
-            <Link prefetch={false} href="/create" className="text-link">Create a Quiz</Link>
+            <Link prefetch={false} href="/host" onNavigate={saveScrollBeforeNavigation} className="btn btn-secondary">Host a Game</Link>
+            <Link prefetch={false} href="/create" onNavigate={saveScrollBeforeNavigation} className="text-link">Create a Quiz</Link>
           </div>
         </section>
 
@@ -493,17 +525,17 @@ function ExplorePageContent({
                 aria-label="Search public quizzes"
                 placeholder="Search titles or categories"
                 value={search}
-                onChange={(e) => setSearch(e.target.value)}
+                onChange={(e) => changeFilters({ search: e.target.value })}
                 className="explore-search-input"
               />
-              {search.length > 0 && <button type="button" className="btn btn-secondary explore-clear-search" onClick={() => { setSearch(""); searchInputRef.current?.focus(); }}>Clear search</button>}
+              {search.length > 0 && <button type="button" className="btn btn-secondary explore-clear-search" onClick={() => { changeFilters({ search: "" }); searchInputRef.current?.focus(); }}>Clear search</button>}
 
               <div className="explore-sort-row">
                 <span className="explore-sort-label">Sort:</span>
                 {SORT_OPTIONS.map((opt) => (
                   <button
                     key={opt.value}
-                    onClick={() => setSortMode(opt.value)}
+                    onClick={() => changeFilters({ sort: opt.value })}
                     title={opt.value === "popular" ? MOST_PLAYED_SORT_HINT : opt.label}
                     aria-pressed={sortMode === opt.value}
                     className={sortMode === opt.value ? "btn btn-pill explore-sort-btn is-active" : "btn btn-pill explore-sort-btn"}
@@ -512,15 +544,15 @@ function ExplorePageContent({
                     <span>{opt.label}</span>
                   </button>
                 ))}
-                <span className="explore-results-badge" role="status">{loading ? "Searching…" : fetchError ? "Search unavailable" : `${totalCount} results`}</span>
+                <span className="explore-results-badge" role="status">{loading ? "Searching…" : fetchError && !failedRequest?.append ? "Search unavailable" : `${totalCount} results`}</span>
               </div>
             </div>
 
             <p className="explore-counter-note" title={PLAY_COUNTER_PROVENANCE}>{PLAY_COUNTER_SUMMARY}</p>
             {/* Super-category selector (replaces flat chip row) */}
-            <details className="explore-topics">
+            <details className="explore-topics" open={topicsOpen} onToggle={(event) => setTopicsOpen(event.currentTarget.open)}>
               <summary><span>Browse topics</span><span>{activeCategory === "All" ? "All topics" : activeCategory}</span></summary>
-              <SuperCategorySelector activeCategory={activeCategory} onCategoryChange={setActiveCategory} />
+              <SuperCategorySelector activeCategory={activeCategory} onCategoryChange={category => changeFilters({ category })} />
             </details>
           </div>
         </section>
@@ -540,7 +572,7 @@ function ExplorePageContent({
               Retry
             </button>
           </div>
-        ) : filtered.length === 0 ? (
+        ) : quizzes.length === 0 ? (
           hasActiveFilter ? (
             <div className="explore-status-panel">
               <div className="explore-status-icon">🔍</div>
@@ -550,7 +582,7 @@ function ExplorePageContent({
               </p>
               {(search.trim().length > 0 || activeCategory !== "All") && (
                 <button
-                  onClick={() => { setSearch(""); setActiveCategory("All"); }}
+                  onClick={() => { changeFilters({ search: "", category: "All" }); searchInputRef.current?.focus(); }}
                   className="btn btn-secondary mt-sm"
                 >
                   Clear filters
@@ -573,8 +605,8 @@ function ExplorePageContent({
             <section className="explore-results" aria-label="Quiz results">
               <header className="explore-results-heading"><h2 className="font-display">{hasActiveFilter ? "Search Results" : "All Quizzes"}</h2><p>{catalogDescription}</p></header>
               <div className="grid-3">
-                {catalogGridQuizzes.map((q) => (
-                  <ExploreQuizCard key={q.id} quiz={q} />
+                {quizzes.map((q) => (
+                  <ExploreQuizCard key={q.id} quiz={q} creator={creators.get(q.creator_id)} onNavigate={saveScrollBeforeNavigation} />
                 ))}
               </div>
               {failedRequest?.append && (

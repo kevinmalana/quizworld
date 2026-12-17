@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useRef, useEffect, Suspense } from "react";
+import { compactPin, pastePin } from "@/lib/game/entry-pin";
 import { PlayerIdentityForm } from "@/components/game/PlayerIdentityForm";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
@@ -12,31 +13,54 @@ import {
   liveGameEngineMisconfigured,
 } from "@/lib/game-engine/config";
 
+const INVALID_PASTE = "Paste a 6-character PIN using letters and numbers.";
 const AVATARS = ["🦁", "🐯", "🐺", "🦊", "🐸", "🦄", "🐉", "🦋", "🦅", "🐬", "🦝", "🐱"];
-function JoinForm() {
+function JoinRoute() {
+  const rawPin = useSearchParams().get("pin") ?? "";
+  return <JoinForm key={rawPin} rawPin={rawPin} />;
+}
+
+function JoinForm({ rawPin }: { rawPin: string }) {
   const router = useRouter();
-  const searchParams = useSearchParams();
-  const initialPin = searchParams.get("pin") ?? "";
+  const initialPin = compactPin(rawPin) ?? "";
 
   const [step, setStep] = useState<"pin" | "nickname">("pin");
-  const [pin, setPin] = useState(initialPin.toUpperCase());
+  const [pin, setPin] = useState("");
   const [nickname, setNickname] = useState("");
   const [avatar, setAvatar] = useState(AVATARS[0]);
-  const [error, setError] = useState("");
+  const [error, setError] = useState(rawPin && !initialPin ? "Check the PIN in your link or enter it below." : "");
   const [joining, setJoining] = useState(false);
 
   const [digits, setDigits] = useState<string[]>(
-    initialPin ? initialPin.toUpperCase().split("").slice(0, 6).concat(Array(6).fill("")).slice(0, 6) : Array(6).fill("")
+    () => Array.from({ length: 6 }, (_, i) => initialPin[i] ?? "")
   );
   const digitRefs = useRef<(HTMLInputElement | null)[]>([]);
 
+  const lookup = useRef<symbol | null>(null);
+  const submitting = useRef(false);
+  const [slow, setSlow] = useState(false);
+  const editingPin = useRef(false);
+
+  useEffect(() => {
+    if (step === "pin" && editingPin.current) {
+      editingPin.current = false;
+      digitRefs.current[0]?.select();
+    }
+  }, [step]);
+
+  useEffect(() => {
+    if (!joining || step !== "pin" || !lookup.current) return;
+    const timer = setTimeout(() => setSlow(true), 3000);
+    return () => clearTimeout(timer);
+  }, [joining, step]);
+
   // Re-join: if player already has a valid session for this PIN, go straight to game
   useEffect(() => {
-    if (!initialPin) return;
-    const existing = readPlayerSession(initialPin.toUpperCase());
+    if (initialPin.length !== 6) return;
+    const existing = readPlayerSession(initialPin);
     if (existing?.playerId && existing?.playerToken) {
       setJoining(true); // show spinner during redirect
-      router.replace(`/game/${initialPin.toUpperCase()}`);
+      router.replace(`/game/${initialPin}`);
     }
   }, [initialPin, router]);
 
@@ -64,20 +88,28 @@ function JoinForm() {
     );
   }
 
+  // A changed draft invalidates both successful and failed reads for the previous PIN.
+  const editDigits = (next: string[]) => {
+    if (lookup.current) {
+      lookup.current = null;
+      setJoining(false);
+      setSlow(false);
+    }
+    setDigits(next);
+    setError("");
+  };
+
   const handleDigitChange = (idx: number, val: string) => {
     // Keep exactly one sanitized character per controlled input. Taking the first
     // character avoids mobile/iOS keystroke bursts duplicating the final character.
     const char = val.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 1);
     const newDigits = [...digits];
     newDigits[idx] = char;
-    setDigits(newDigits);
+    editDigits(newDigits);
     if (char && idx < 5) {
       digitRefs.current[idx + 1]?.focus();
     }
-    setPin(newDigits.join(""));
-    setError("");
   };
-
 
   const handleDigitKeyDown = (idx: number, e: React.KeyboardEvent) => {
     if (e.key === "Backspace" && !digits[idx] && idx > 0) {
@@ -87,45 +119,50 @@ function JoinForm() {
   };
 
   const handlePinSubmit = async () => {
+    if (joining || lookup.current || error === INVALID_PASTE) return;
     const p = digits.join("").toUpperCase();
-    if (p.length !== 6) { setError("Enter the full 6-character PIN"); return; }
+    if (!/^[A-Z0-9]{6}$/.test(p)) { setError("Enter the full 6-character PIN"); return; }
 
-    // Only check for presentation code if the user typed the PIN manually.
-    // If it came from a QR code (?pin= URL param) it is always a game PIN.
-    const isPresentation = !initialPin && /^[A-Za-z]+$/.test(p);
+    // An explicit game link stays a game, even for a legacy all-letter PIN.
+    const isPresentation = p !== initialPin && /^[A-Z]{6}$/.test(p);
     if (isPresentation) {
       router.push(`/present/join?code=${p}`);
       return;
     }
     
+    const request = Symbol();
+    lookup.current = request;
     setError("");
     setJoining(true);
-
     try {
-      const response = await fetchPhoenixSession(p);
-      const session = response.session;
-
+      const { session } = await fetchPhoenixSession(p);
+      if (lookup.current !== request) return;
       if (session.status !== "waiting") {
         setError("This game has already started.");
-        setJoining(false);
         return;
       }
-
       setPin(p);
       setStep("nickname");
-      setJoining(false);
-      return;
     } catch (error) {
+      if (lookup.current !== request) return;
       setError(hasGameErrorReason(error, "not_found")
         ? "Game not found. Check the PIN with your host and try again."
         : "Could not reach the game service. Your PIN is still here. Check your connection and try again.");
-      setJoining(false);
+    } finally {
+      if (lookup.current === request) {
+        lookup.current = null;
+        setJoining(false);
+        setSlow(false);
+      }
     }
   };
 
   const handleJoinSubmit = async () => {
+    if (submitting.current || joining) return;
     if (!nickname.trim()) { setError("Enter a nickname"); return; }
-    
+
+    submitting.current = true;
+    setError("");
     setJoining(true);
 
     try {
@@ -146,8 +183,6 @@ function JoinForm() {
       // joinPhoenixSession throws on non-2xx — if we get here the response was
       // a 2xx but missing player credentials (shouldn't happen, treat as error)
       setError("Could not join this game right now. Please try again.");
-      setJoining(false);
-      return;
     } catch (error: unknown) {
       console.error("Join game error:", error);
       const msg = error instanceof Error ? error.message : "";
@@ -167,6 +202,7 @@ function JoinForm() {
       );
     }
 
+    submitting.current = false;
     setJoining(false);
   };
 
@@ -174,6 +210,11 @@ function JoinForm() {
     return (
       <div className="container join-shell">
         <PlayerIdentityForm pin={pin} nickname={nickname} avatar={avatar} error={error} joining={joining}
+          onChangePin={() => {
+            editingPin.current = true;
+            setError("");
+            setStep("pin");
+          }}
           onNicknameChange={setNickname} onAvatarChange={setAvatar} onSubmit={handleJoinSubmit} />
       </div>
     );
@@ -202,31 +243,24 @@ function JoinForm() {
                 pattern="[A-Z0-9]*"
                 maxLength={1}
                 value={d}
+                onFocus={(e) => e.currentTarget.select()}
                 onChange={(e) => handleDigitChange(i, e.target.value)}
                 onKeyDown={(e) => handleDigitKeyDown(i, e)}
                 onPaste={(e) => {
-                  // 2026-08-13: paste the entire string into the next N digits.
-                  // Without this, a paste of the full PIN would only fill the first box.
                   e.preventDefault();
-                  const pasted = (e.clipboardData.getData("text") || "")
-                    .toUpperCase()
-                    .replace(/[^A-Z0-9]/g, "")
-                    .slice(0, 6 - digits.filter(Boolean).length);
-                  const newDigits = [...digits];
-                  for (let j = 0; j < pasted.length && i + j < 6; j++) {
-                    newDigits[i + j] = pasted[j];
+                  const update = pastePin(digits, i, e.clipboardData.getData("text/plain"));
+                  if (!update) {
+                    editDigits(digits);
+                    setError(INVALID_PASTE);
+                    return;
                   }
-                  setDigits(newDigits);
-                  setPin(newDigits.join(""));
-                  setError("");
-                  // Focus the next empty cell, or the last cell.
-                  const next = Math.min(i + pasted.length, 5);
-                  digitRefs.current[next]?.focus();
+                  editDigits(update.cells);
+                  digitRefs.current[update.focus]?.focus();
                 }}
                 className="input-pin join-digit-input"
                 aria-label={`PIN character ${i + 1}`}
                 aria-describedby={error ? "join-pin-help join-pin-error" : "join-pin-help"}
-                aria-invalid={error.startsWith("Game not found") || error === "Enter the full 6-character PIN"}
+                aria-invalid={error === INVALID_PASTE || error.startsWith("Game not found") || error === "Enter the full 6-character PIN"}
               />
           ))}
         </div>
@@ -237,7 +271,8 @@ function JoinForm() {
           </div>
         )}
 
-        <button onClick={handlePinSubmit} disabled={joining || digits.join("").length !== 6} className="btn btn-primary btn-lg join-submit-btn">
+        {slow && <p className="join-footnote" role="status">Still looking for your game. You can edit the PIN while you wait.</p>}
+        <button onClick={handlePinSubmit} disabled={joining || error === INVALID_PASTE || digits.join("").length !== 6} className="btn btn-primary btn-lg join-submit-btn">
           {joining ? "Finding..." : "Enter Game"}
         </button>
         <div className="entry-help">
@@ -252,7 +287,7 @@ function JoinForm() {
 export default function JoinPage() {
   return (
     <Suspense fallback={<div className="container report-status">Loading...</div>}>
-      <JoinForm />
+      <JoinRoute />
     </Suspense>
   );
 }

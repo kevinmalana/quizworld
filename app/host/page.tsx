@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { prepareHostLogin } from "@/lib/auth/redirects";
-import { Suspense, useEffect, useState, useRef } from "react";
+import { Suspense, useEffect, useLayoutEffect, useState, useRef } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { supabase } from "@/lib/supabase/client";
 import { useAuth } from "@/components/supabase-provider";
@@ -12,6 +12,7 @@ import { HostSelectedQuiz } from "@/components/host/HostSelectedQuiz";
 import { CATEGORY_EMOJIS } from "@/lib/shared";
 import { fetchCatalogPage, normalizeCatalogSearch, mergeCatalogPage, CATALOG_QUIZ_SELECT, type CatalogCursor, type CatalogRow } from "@/lib/catalog-discovery";
 import { launchHostedSession } from "@/lib/game-engine/host-launch";
+import { hasGameErrorReason } from "@/lib/game/command-errors";
 import {
   isPhoenixGameEngine,
   legacySupabaseGameEngine,
@@ -61,28 +62,6 @@ const GAME_MODES: GameMode[] = [
   },
 ];
 
-// ─── Helpers ──────────────────────────────────────────────────────────────────
-
-function toPhoenixQuestions(quiz: QuizFull) {
-  return [...(quiz.questions ?? [])]
-    .sort((a, b) => (a.order_index ?? 0) - (b.order_index ?? 0))
-    .map(q => ({
-      id: q.id,
-      text: q.text,
-      image_url: q.image_url || null,
-      video_url: q.video_url || null,
-      time_limit: q.time_limit ?? 20,
-      points: q.points ?? 1000,
-      order_index: q.order_index ?? 0,
-      answers: (q.answers ?? []).map(a => ({
-        id: a.id,
-        text: a.text,
-        image_url: a.image_url || null,
-        is_correct: a.is_correct ?? false,
-      })),
-    }));
-}
-
 // ─── Types ────────────────────────────────────────────────────────────────────
 
 type QuizSummary = {
@@ -94,14 +73,6 @@ type QuizSummary = {
   question_count: number;
   plays: number;
   is_mine: boolean;
-};
-
-type QuizFull = QuizSummary & {
-  questions: {
-    id: string; text: string; image_url: string | null; video_url: string | null;
-    time_limit: number; points: number; order_index: number;
-    answers: { id: string; text: string; image_url: string | null; is_correct: boolean }[];
-  }[];
 };
 
 // ─── Quiz selection card ──────────────────────────────────────────────────────
@@ -140,12 +111,24 @@ function QuizCard({
 // ─── Main content ─────────────────────────────────────────────────────────────
 
 function HostPageContent() {
-  const router = useRouter();
-  const searchParams = useSearchParams();
-  const preSelectedId = searchParams.get("quiz");
-  const { user, loading: authLoading } = useAuth();
+  const { user, loading } = useAuth();
+  const preSelectedId = useSearchParams().get("quiz");
+  if (loading) return <div className="container report-status">Loading...</div>;
+  return <HostSetup key={`${user?.id ?? "guest"}:${preSelectedId ?? ""}`} user={user} preSelectedId={preSelectedId} />;
+}
 
-  const [recentQuizIds, setRecentQuizIds] = useState<string[]>([]);
+function HostSetup({ user, preSelectedId }: { user: ReturnType<typeof useAuth>["user"]; preSelectedId: string | null }) {
+  const router = useRouter();
+  const recentKey = `qw_recent_hosted:${user?.id}`;
+  const [recentQuizIds] = useState<string[]>(() => {
+    if (!user || typeof window === "undefined") return [];
+    try {
+      const recent = JSON.parse(localStorage.getItem(recentKey) || "[]");
+      return Array.isArray(recent) ? recent.filter(id => typeof id === "string").slice(0, 5) : [];
+    } catch { return []; }
+  });
+  const active = useRef(true);
+  const launchingRef = useRef(false);
   const [selectedId, setSelectedId] = useState<string | null>(preSelectedId);
   const [search, setSearch] = useState("");
   const [launching, setLaunching] = useState(false);
@@ -176,11 +159,9 @@ function HostPageContent() {
   const normalizedSearch = normalizeCatalogSearch(search);
   const summary = (q: CatalogRow): QuizSummary => ({ ...q, question_count: q.questions?.length ?? 0, is_mine: q.creator_id === user?.id });
 
-  useEffect(() => {
-    try {
-      const recent = JSON.parse(localStorage.getItem("qw_recent_hosted") || "[]");
-      setRecentQuizIds(Array.isArray(recent) ? recent.filter(id => typeof id === "string").slice(0, 5) : []);
-    } catch { /* storage is optional */ }
+  useLayoutEffect(() => {
+    active.current = true;
+    return () => { active.current = false; };
   }, []);
 
   useEffect(() => {
@@ -238,79 +219,62 @@ function HostPageContent() {
   }
   const activeList = catalogRows;
   const selectedQuiz = selectedId ? selectedSummary : null;
+  const emptyQuiz = selectedQuiz?.question_count === 0;
 
   async function handleLaunch() {
-    if (!user || !selectedId) return;
+    if (!user || !selectedId || !selectedQuiz || emptyQuiz || launchingRef.current) return;
+    launchingRef.current = true;
     const playerName = hostPlayerName.trim() || user.user_metadata?.full_name || user.email?.split("@")[0] || "Host";
     setLaunching(true);
     setLaunchSeconds(0);
     setError("");
 
     try {
-      // Fetch full quiz data only at launch time
-      const { data: fullQuiz } = await supabase
-        .from("quizzes")
-        .select("*, questions(*, answers(*))")
-        .eq("id", selectedId)
-        .single();
-
-      if (!fullQuiz) throw new Error("Quiz not found.");
-
-      const qCount = Array.isArray(fullQuiz.questions) ? fullQuiz.questions.length : 0;
-      if (qCount === 0) {
-        setError("This quiz has no questions. Add some questions before hosting.");
-        setLaunching(false);
-        return;
-      }
-
-      // Track recent
-      try {
-        const recent = JSON.parse(localStorage.getItem("qw_recent_hosted") || "[]") as string[];
-        const updated = [selectedId, ...recent.filter(id => id !== selectedId)].slice(0, 5);
-        localStorage.setItem("qw_recent_hosted", JSON.stringify(updated));
-      } catch { /* ignore */ }
-
+      // Phoenix authenticates the host and loads the authoritative quiz by ID.
       if (isPhoenixGameEngine) {
         const { data: { session: authSession } } = await supabase.auth.getSession();
-        if (!authSession?.access_token) throw new Error("Sign in again before hosting.");
+        if (!active.current) return;
+        if (!authSession?.access_token || authSession.user.id !== user.id) throw new Error("Sign in again before hosting.");
 
         const pin = await launchHostedSession({
           payload: {
-            quiz_id: fullQuiz.id,
+            quiz_id: selectedId,
             game_mode: gameMode,
-            questions: toPhoenixQuestions(fullQuiz as QuizFull),
             ...(playAsHost ? { host_player: { nickname: playerName.trim(), avatar: hostPlayerAvatar } } : {}),
           },
           authToken: authSession.access_token,
           hostId: user.id,
           playAsHost,
+          isCurrent: () => active.current,
         });
+        if (!active.current) return;
+        try {
+          const updated = [selectedId, ...recentQuizIds.filter(id => id !== selectedId)].slice(0, 5);
+          localStorage.setItem(recentKey, JSON.stringify(updated));
+        } catch { /* Recent history is optional. */ }
         router.push(`/game/${pin}`);
         return;
       } else {
-        setError("Legacy Supabase game sessions are no longer supported from this host flow.");
-        return;
+        throw new Error("Legacy Supabase game sessions are no longer supported from this host flow.");
       }
     } catch (err) {
-      console.error("Launch error:", err);
+      if (!active.current) return;
+      launchingRef.current = false;
+      setLaunching(false);
       const raw = err instanceof Error ? err.message : "";
       // Treat network/transport errors and unrecognised Phoenix strings as a generic
       // outage message; show the backend's clean message only when it looks safe.
       const isNetworkError =
         /failed to fetch|networkerror|load failed|timed out|timeout/i.test(raw);
-      if (isNetworkError || raw.length === 0) {
-        setError("Couldn't reach the game server. Please check your connection and try again.");
+      if (hasGameErrorReason(err, "timeout", "unavailable") || isNetworkError || raw.length === 0) {
+        setError("We couldn’t confirm whether your lobby opened. Check your connection before trying again. A new attempt may create a second lobby.");
       } else {
         setError(raw);
       }
-    } finally {
-      setLaunching(false);
     }
   }
 
   // ── Guard states ─────────────────────────────────────────────────────────
-
-  if (authLoading) return <div className="container report-status">Loading...</div>;
 
   // ── Launch splash overlay ────────────────────────────────────────────────
   if (launching) {
@@ -332,13 +296,13 @@ function HostPageContent() {
           animation: "spin 0.9s linear infinite",
         }} />
         <style>{"@keyframes spin { to { transform: rotate(360deg); } }"}</style>
-        <div style={{ textAlign: "center", maxWidth: 320 }}>
+        <div role="status" style={{ textAlign: "center", maxWidth: 320 }}>
           <p style={{ fontWeight: 700, fontSize: "1.125rem", color: "var(--ink)", marginBottom: "0.5rem" }}>
             {msg}
           </p>
           {isSlow && (
             <p style={{ fontSize: "0.875rem", color: "var(--muted)", lineHeight: 1.5 }}>
-              This is taking longer than usual. Keep this page open while we connect. The first question will not start until you choose Start Game.
+              The game server may be waking up. Keep this page open for up to a minute while we wait for your PIN. You’ll choose when to start the game.
             </p>
           )}
         </div>
@@ -366,9 +330,9 @@ function HostPageContent() {
           <p className="entry-eyebrow">Your room. Your pace.</p>
           <h1 className="font-display join-title">Host a Live Game</h1>
           <p className="join-subtitle">Bring everyone together with a quiz. You control when the first question starts.</p>
-          {searchParams.get("quiz") && <p className="entry-selection" role="status">Your quiz choice will follow you after sign-in.</p>}
+          {preSelectedId && <p className="entry-selection" role="status">Your quiz choice will follow you after sign-in.</p>}
           <button
-            onClick={() => { router.push(prepareHostLogin(sessionStorage, searchParams.get("quiz"))); }}
+            onClick={() => { router.push(prepareHostLogin(sessionStorage, preSelectedId)); }}
             className="btn btn-primary btn-lg btn-full mb-sm"
           >Sign In to Host</button>
           <Link href="/explore" className="btn btn-secondary btn-full">Browse Quizzes First</Link>
@@ -395,7 +359,7 @@ function HostPageContent() {
         {selectedQuiz && (
           <button
             onClick={handleLaunch}
-            disabled={launching}
+            disabled={launching || emptyQuiz}
             className="btn btn-primary btn-lg host-launch-btn--header"
           >
             {launching ? "Starting..." : `Launch lobby ${gameMode === "survival" ? "💀" : gameMode === "team" ? "👥" : "🚀"}`}
@@ -407,7 +371,11 @@ function HostPageContent() {
       <section className="host-setup" aria-label="Lobby setup">
       <HostSelectedQuiz quiz={selectedQuiz} gameMode={gameMode} onChange={() => setSelectedId(null)} />
 
-      {error && <div className="error-message" role="alert">{error}</div>}
+      {emptyQuiz ? (
+        <div className="error-message" role="alert">
+          This quiz is empty. {selectedQuiz.is_mine ? "Add at least one question or choose another quiz." : "Choose a quiz with at least one question."}
+        </div>
+      ) : error && <div className="error-message" role="alert">{error}</div>}
 
       {/* Game mode selector — top of page */}
       <div className="host-modes-section">
@@ -496,7 +464,7 @@ function HostPageContent() {
               key={quiz.id}
               quiz={quiz}
               selected={selectedId === quiz.id}
-              onClick={() => { setSelectedId(quiz.id); setSelectedSummary(quiz); }}
+              onClick={() => { setError(""); setSelectedId(quiz.id); setSelectedSummary(quiz); }}
             />
           ))}
         </div>
@@ -510,7 +478,7 @@ function HostPageContent() {
         <div className="host-launch-bar">
           <button
             onClick={handleLaunch}
-            disabled={launching}
+            disabled={launching || emptyQuiz}
             className="btn btn-primary btn-lg btn-full"
           >
             {launching ? "Opening lobby..." : `Launch lobby ${gameMode === "survival" ? "💀" : gameMode === "team" ? "👥" : "🚀"}`}
