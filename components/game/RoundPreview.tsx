@@ -1,30 +1,178 @@
 "use client";
-import {useState} from 'react';
+import { useEffect, useRef, useState } from "react";
+import { nextRoundPhase, ROUND_PHASES, type RoundPhaseId } from "@/lib/home/round-phases";
 
-const PHASES = [
-  {id:'join', label:'1. Gather', title:'One room. Every screen.', description:'Share the PIN. Everyone joins on their own device.'},
-  {id:'play', label:'2. Play', title:'A question for everyone.', description:'Choose an answer on your device. Your host controls the pace.'},
-  {id:'reveal', label:'3. Reveal', title:'The moment of truth.', description:'See the answer. See where you stand.'},
+/*
+ * An example round that plays itself: players gather, a question runs on a
+ * countdown, then the answer is revealed and the leaderboard reshuffles.
+ * Interactive explanation only. It never creates a room or claims live data,
+ * which is why it is labelled "Example round" and uses obviously sample names.
+ */
+
+const ANSWERS = [
+  { id: "a", shape: "triangle", label: "Mars", votes: 18 },
+  { id: "b", shape: "diamond", label: "Saturn", votes: 64, correct: true },
+  { id: "c", shape: "circle", label: "Venus", votes: 6 },
+  { id: "d", shape: "square", label: "Earth", votes: 12 },
 ] as const;
 
-/** Interactive explanation only. Never creates a room or simulates live results. */
-export function RoundPreview() {
-  const [phase,setPhase]=useState<typeof PHASES[number]['id']>('join');
-  const current=PHASES.find(item=>item.id===phase)!;
-  return <section className="round-preview" data-phase={phase} aria-label="How a live round works">
-    <div className="round-preview-top"><p className="eyebrow">How a live round works</p></div>
-    <svg className="round-scene" viewBox="0 0 500 240" fill="none" aria-hidden="true">
-      <ellipse cx="250" cy="132" rx="211" ry="80" stroke="#5a6d8b" strokeDasharray="3 8"/>
-      <path className="round-connect" d="m105 170 92-72 108 0 90 72" stroke="#dcfa60" strokeWidth="3" strokeDasharray="6 8"/>
-      <g className="round-phone round-phone-left"><rect x="38" y="93" width="78" height="123" rx="15" fill="#e9efff" stroke="#10162f" strokeWidth="3"/><path d="M62 105H92M65 204H89" stroke="#172c4b" strokeWidth="4" strokeLinecap="round"/><circle cx="77" cy="144" r="13" fill="#75dbc9"/><path d="M56 181c0-23 42-23 42 0" fill="#172c4b"/></g>
-      <g className="round-phone round-phone-right"><rect x="384" y="93" width="78" height="123" rx="15" fill="#e9efff" stroke="#10162f" strokeWidth="3"/><path d="M408 105h30M411 204h24" stroke="#172c4b" strokeWidth="4" strokeLinecap="round"/><circle cx="423" cy="144" r="13" fill="#ff886f"/><path d="M402 181c0-23 42-23 42 0" fill="#172c4b"/></g>
-      <g className="round-screen"><rect x="161" y="28" width="178" height="151" rx="18" fill="#f3f6fc" stroke="#10162f" strokeWidth="3"/><rect x="179" y="45" width="142" height="27" rx="7" fill="#dce4ef"/><path d="M208 58h84" stroke="#172c4b" strokeWidth="4" strokeLinecap="round"/>
-      <rect className="round-choice round-choice-a" x="179" y="86" width="65" height="35" rx="8" fill="#ff886f"/><rect className="round-choice round-choice-b" x="256" y="86" width="65" height="35" rx="8" fill="#75dbc9"/><rect className="round-choice round-choice-c" x="179" y="132" width="65" height="29" rx="8" fill="#a8c9ff"/><rect className="round-choice round-choice-d" x="256" y="132" width="65" height="29" rx="8" fill="#dcfa60"/>
-      <path className="round-check" d="m272 103 9 8 17-19" stroke="#172c4b" strokeWidth="5" strokeLinecap="round" strokeLinejoin="round"/></g>
-      <g className="round-podium"><path d="M200 218v-20h30v20M235 218v-46h30v46M270 218v-29h30v29" fill="#dcfa60"/><path d="m239 160 11-13 11 13" stroke="#dcfa60" strokeWidth="4" strokeLinecap="round"/></g>
+const PLAYERS = ["Mia", "Leo", "Ava", "Sam", "Noor", "Kai"] as const;
+
+/* Before the reveal Leo leads; Mia's fast correct answer moves her to first. */
+const LEADERS = [
+  { name: "Mia", before: 2, after: 1, gain: 950, total: "2,840" },
+  { name: "Leo", before: 1, after: 2, gain: 0, total: "2,310" },
+  { name: "Ava", before: 3, after: 3, gain: 880, total: "2,295" },
+  { name: "Sam", before: 4, after: 4, gain: 0, total: "1,460" },
+] as const;
+
+const PHASE_MS = 4600;
+
+export function AnswerShape({ shape }: { shape: string }) {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true" className="answer-shape">
+      {shape === "triangle" && <path d="M12 3 22 20H2Z" />}
+      {shape === "diamond" && <path d="M12 2 22 12 12 22 2 12Z" />}
+      {shape === "circle" && <circle cx="12" cy="12" r="9.5" />}
+      {shape === "square" && <rect x="3" y="3" width="18" height="18" rx="2.5" />}
     </svg>
-    <h2>{current.title}</h2><p className="round-caption" role="status">{current.description}</p>
-    <div className="round-controls" role="group" aria-label="Explore the round">{PHASES.map(item=><button key={item.id} type="button" aria-pressed={phase===item.id} onClick={()=>setPhase(item.id)}>{item.label}</button>)}</div>
-    <noscript><p>Players join by PIN, answer questions on their devices, and see the reveal together.</p></noscript>
-  </section>;
+  );
+}
+
+export function RoundPreview() {
+  const [phase, setPhase] = useState<RoundPhaseId>("join");
+  const [playing, setPlaying] = useState(false);
+  const [visible, setVisible] = useState(true);
+  const rootRef = useRef<HTMLElement>(null);
+  const current = ROUND_PHASES.find((item) => item.id === phase)!;
+
+  // Autoplay only when motion is welcome; reduced-motion users get the
+  // static, button-driven explainer.
+  useEffect(() => {
+    const media = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const sync = () => setPlaying(!media.matches);
+    sync();
+    media.addEventListener("change", sync);
+    return () => media.removeEventListener("change", sync);
+  }, []);
+
+  // Pause while scrolled away or in a background tab so the loop costs nothing.
+  useEffect(() => {
+    const node = rootRef.current;
+    if (!node || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver(([entry]) => setVisible(entry.isIntersecting && !document.hidden));
+    observer.observe(node);
+    const onVisibility = () => setVisible(!document.hidden);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => { observer.disconnect(); document.removeEventListener("visibilitychange", onVisibility); };
+  }, []);
+
+  useEffect(() => {
+    if (!playing || !visible) return;
+    const timer = window.setTimeout(() => setPhase((value) => nextRoundPhase(value)), PHASE_MS);
+    return () => window.clearTimeout(timer);
+  }, [playing, visible, phase]);
+
+  return (
+    <section
+      ref={rootRef}
+      className="round-preview"
+      data-phase={phase}
+      data-playing={playing && visible ? "true" : "false"}
+      aria-label="How a live round works"
+    >
+      <div className="round-preview-top">
+        <p className="eyebrow"><span className="round-tag">Example round</span> How a live round works</p>
+        <button
+          type="button"
+          className="round-toggle"
+          aria-label={playing ? "Pause the example round" : "Play the example round"}
+          onClick={() => setPlaying((value) => !value)}
+        >
+          <svg viewBox="0 0 16 16" aria-hidden="true">
+            {playing ? <path d="M4 3h3v10H4zM9 3h3v10H9z" /> : <path d="M5 3l8 5-8 5z" />}
+          </svg>
+        </button>
+      </div>
+
+      <div className="round-screen" aria-hidden="true">
+        {/* Gather: the lobby fills up. */}
+        <div className="round-layer round-lobby">
+          <p className="round-lobby-pin">Game PIN <strong>QW7K2D</strong></p>
+          <p className="round-lobby-label">Waiting for players</p>
+          <p className="round-lobby-count"><strong>{PLAYERS.length}</strong> joined</p>
+          <ul className="round-players">
+            {PLAYERS.map((name, index) => (
+              <li key={name} style={{ "--i": index } as React.CSSProperties}>
+                <span className={`round-avatar round-avatar-${index % 4}`}>{name[0]}</span>{name}
+              </li>
+            ))}
+          </ul>
+        </div>
+
+        {/* Play + reveal: one question, four shapes, a countdown. */}
+        <div className="round-layer round-question">
+          <div className="round-question-head">
+            <span className="round-qnum">Q3 of 10</span>
+            <svg className="round-timer" viewBox="0 0 36 36">
+              <circle cx="18" cy="18" r="15" className="round-timer-track" />
+              <circle cx="18" cy="18" r="15" className="round-timer-fill" pathLength={100} />
+            </svg>
+          </div>
+          <p className="round-question-text">Which planet has the most moons?</p>
+          <ul className="round-answers">
+            {ANSWERS.map((answer) => (
+              <li key={answer.id} className={`round-answer round-answer-${answer.id}`} data-correct={"correct" in answer ? "true" : undefined}>
+                <AnswerShape shape={answer.shape} />
+                <span>{answer.label}</span>
+                <i className="round-votes" style={{ "--votes": `${answer.votes}%` } as React.CSSProperties} />
+                {"correct" in answer && (
+                  <svg className="round-tick" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5" /></svg>
+                )}
+              </li>
+            ))}
+          </ul>
+        </div>
+
+        {/* Reveal: standings reshuffle after the answer lands. */}
+        <div className="round-layer round-board">
+          <div className="round-board-head">
+            <p className="round-board-title">Leaderboard</p>
+            <span className="round-board-answer">Answer: <AnswerShape shape="diamond" />Saturn</span>
+          </div>
+          <ol className="round-leaders">
+            {LEADERS.map((row, index) => (
+              <li
+                key={row.name}
+                className={row.after === 1 ? "is-leader" : undefined}
+                style={{ "--before": row.before - 1, "--after": row.after - 1 } as React.CSSProperties}
+              >
+                <span className={`round-avatar round-avatar-${index % 4}`}>{row.name[0]}</span>
+                <span className="round-leader-name">{row.name}</span>
+                {row.gain > 0 && <span className="round-gain">+{row.gain}</span>}
+                <span className="round-leader-total">{row.total}</span>
+              </li>
+            ))}
+          </ol>
+        </div>
+      </div>
+
+      <h2>{current.title}</h2>
+      <p className="round-caption" role="status" aria-live={playing ? "off" : "polite"}>{current.description}</p>
+      <div className="round-controls" role="group" aria-label="Explore the round">
+        {ROUND_PHASES.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            aria-pressed={phase === item.id}
+            onClick={() => { setPlaying(false); setPhase(item.id); }}
+          >
+            {item.label}
+            <span className="round-progress" aria-hidden="true" />
+          </button>
+        ))}
+      </div>
+      <noscript><p>Players join by PIN, answer questions on their devices, and see the reveal together.</p></noscript>
+    </section>
+  );
 }
