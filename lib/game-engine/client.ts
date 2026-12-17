@@ -11,22 +11,41 @@ type CreatedSession = {
   session?: { pin?: string } & Record<string, unknown>;
 };
 
+// A room may already exist when Phoenix reads back its host credentials or a
+// gateway replaces the response. Only known pre-create refusals are definitive.
+function createError(status: number, body: unknown, fallback: string) {
+  const error = gameCommandError(body, fallback);
+  if (error.reason === "timeout" || error.message === "timeout") return gameCommandError({ reason: "timeout" });
+  if (error.reason === "unavailable") return error;
+  if (status === 401 || status === 403 || (status === 404 && error.message === "Quiz not found.") ||
+      (status === 500 && error.message === "Supabase auth verification is not configured") ||
+      (status === 503 && error.message === "Quiz data is temporarily unavailable.") ||
+      (status === 422 && ["quiz_id is required", "Nickname is required.", "A live session with this PIN already exists."].includes(error.message))) {
+    return error;
+  }
+  return gameCommandError({ reason: "unavailable" });
+}
+
 /** One bounded HTTP seam; uncertain commands are never automatically replayed. */
-async function requestPhoenix<T>(path: string, init: RequestInit, fallback: string, timeoutMs = REQUEST_TIMEOUT_MS): Promise<T> {
+async function requestPhoenix<T>(path: string, init: RequestInit, fallback: string): Promise<T> {
   if (!isPhoenixGameEngine) throw new Error("Phoenix game engine is not enabled.");
   const headers = new Headers(init.headers);
   headers.set("Content-Type", "application/json");
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const creating = path === "/api/sessions" && init.method === "POST";
+  const timer = setTimeout(() => controller.abort(), creating ? CREATE_SESSION_TIMEOUT_MS : REQUEST_TIMEOUT_MS);
   try {
-    const response = await fetch(`${gameServiceUrl}${path}`, { ...init, headers, signal: controller.signal });
+    const response = await fetch(`${gameServiceUrl}${path}`, { ...init, headers, signal: controller.signal }).catch(error => {
+      if (creating) throw gameCommandError({ reason: "unavailable" });
+      throw error;
+    });
     let body: unknown;
     try { body = await response.json(); }
     catch {
       // Bad confirmation bytes do not establish whether a mutation committed.
       throw gameCommandError({ reason: "unavailable" }, fallback);
     }
-    if (!response.ok) throw gameCommandError(body, fallback);
+    if (!response.ok) throw creating ? createError(response.status, body, fallback) : gameCommandError(body, fallback);
     return body as T;
   } catch (error) {
     if (controller.signal.aborted) throw gameCommandError({ reason: "timeout" }, fallback);
@@ -53,7 +72,7 @@ export async function createPhoenixSession(
       Authorization: `Bearer ${authToken}`,
     },
     body: JSON.stringify(payload),
-  }, "Could not create realtime session.", CREATE_SESSION_TIMEOUT_MS);
+  }, "Could not create realtime session.");
 }
 
 export async function fetchPhoenixSession(pin: string) {

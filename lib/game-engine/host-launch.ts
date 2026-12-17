@@ -1,5 +1,5 @@
 import { createPhoenixSession } from "@/lib/game-engine/client";
-import { gameCommandError, gameErrorReason } from "@/lib/game/command-errors";
+import { gameCommandError } from "@/lib/game/command-errors";
 import { writeHostSession } from "@/lib/host-session";
 import { writePlayerSession } from "@/lib/player-session";
 
@@ -18,18 +18,7 @@ export async function launchHostedSession({
   playAsHost,
   isCurrent,
 }: LaunchHostedSessionArgs) {
-  const response = await createPhoenixSession(payload, authToken).catch((error: unknown) => {
-    // Phoenix can fail to read back the room after starting it. Older create
-    // replies carry an error string only; keep explicit quiz/auth errors intact.
-    if (error instanceof Error && !gameErrorReason(error) &&
-        (error.message === "unavailable" || error.message === "timeout")) {
-      throw gameCommandError({ reason: error.message });
-    }
-    if (gameErrorReason(error) === "not_found" && error instanceof Error && error.message === "Session not found.") {
-      throw gameCommandError({ reason: "unavailable" });
-    }
-    throw error;
-  });
+  const response = await createPhoenixSession(payload, authToken);
   if (!isCurrent()) throw new Error("Host account changed.");
   const pin = response?.session?.pin;
   const hostToken = response?.host_token;

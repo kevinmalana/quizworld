@@ -57,8 +57,15 @@ test('create distinguishes uncertain replies from definite refusals before savin
   });
   const partial = { session:{pin:'001234'}, host_token:'fixture' };
   const replies = [
+    Response.json({error:'500.json'}, {status:500}),
+    Response.json({error:'Bad Gateway'}, {status:502}),
+    Response.json({message:'Busy'}, {status:503}),
+    Response.json({reason:'proxy_failure'}, {status:504}),
+    Response.json({error:'unrecognized'}, {status:422}),
+    new Response('not JSON', {status:502}),
     Response.json({error:'unavailable'}, {status:422}), Response.json({error:'timeout'}, {status:422}),
     Response.json({error:'Session not found.'}, {status:422}),
+    Response.json({error:'Session not found.'}, {status:404}),
     Response.json(null, {status:201}), Response.json({}, {status:201}), Response.json(partial, {status:201}),
     Response.json({...partial,host_player:{player_id:'one'}}, {status:201}),
     Response.json({...partial,host_player:{player_id:'one',player_token:' '}}, {status:201}),
@@ -66,15 +73,22 @@ test('create distinguishes uncertain replies from definite refusals before savin
   for (reply of replies) {
     await assert.rejects(launch(), (error: {reason?: string}) => ['unavailable','timeout'].includes(error.reason ?? ''));
   }
-  reply = Response.json({error:'Quiz not found.'}, {status:404});
-  await assert.rejects(launch(), /Quiz not found/);
-  reply = Response.json({error:'Unauthorized'}, {status:401});
-  await assert.rejects(launch(), /Unauthorized/);
+  reply = Response.json({reason:'timeout'}, {status:504});
+  await assert.rejects(launch(), { reason:'timeout' });
+  const refusals = [
+    [404, 'Quiz not found.'], [401, 'Unauthorized'], [403, 'You do not have permission to host this quiz.'],
+    [503, 'Quiz data is temporarily unavailable.'], [500, 'Supabase auth verification is not configured'],
+    [422, 'Nickname is required.'], [422, 'quiz_id is required'],
+  ] as const;
+  for (const [status, message] of refusals) {
+    reply = Response.json({error:message}, {status});
+    await assert.rejects(launch(), { message });
+  }
   reply = Response.json({...partial,host_player:{player_id:'one',player_token:'fixture'}}, {status:201});
   let current = true;
   const pending = launch(() => current);
   current = false;
   await assert.rejects(pending, /Host account changed/);
-  assert.equal(attempts, replies.length + 3);
+  assert.equal(attempts, replies.length + refusals.length + 2);
   assert.deepEqual(writes, []);
 });
