@@ -12,6 +12,7 @@ import { HostSelectedQuiz } from "@/components/host/HostSelectedQuiz";
 import { CATEGORY_EMOJIS } from "@/lib/shared";
 import { fetchCatalogPage, normalizeCatalogSearch, mergeCatalogPage, CATALOG_QUIZ_SELECT, type CatalogCursor, type CatalogRow } from "@/lib/catalog-discovery";
 import { launchHostedSession } from "@/lib/game-engine/host-launch";
+import { hasGameErrorReason } from "@/lib/game/command-errors";
 import {
   isPhoenixGameEngine,
   legacySupabaseGameEngine,
@@ -265,8 +266,8 @@ function HostSetup({ user, preSelectedId }: { user: ReturnType<typeof useAuth>["
       // outage message; show the backend's clean message only when it looks safe.
       const isNetworkError =
         /failed to fetch|networkerror|load failed|timed out|timeout/i.test(raw);
-      if (isNetworkError || raw.length === 0) {
-        setError("Couldn't reach the game server. Please check your connection and try again.");
+      if (hasGameErrorReason(err, "timeout", "unavailable") || isNetworkError || raw.length === 0) {
+        setError("We couldn’t confirm whether your lobby opened. Check your connection before trying again. A new attempt may create a second lobby.");
       } else {
         setError(raw);
       }
@@ -295,13 +296,13 @@ function HostSetup({ user, preSelectedId }: { user: ReturnType<typeof useAuth>["
           animation: "spin 0.9s linear infinite",
         }} />
         <style>{"@keyframes spin { to { transform: rotate(360deg); } }"}</style>
-        <div style={{ textAlign: "center", maxWidth: 320 }}>
+        <div role="status" style={{ textAlign: "center", maxWidth: 320 }}>
           <p style={{ fontWeight: 700, fontSize: "1.125rem", color: "var(--ink)", marginBottom: "0.5rem" }}>
             {msg}
           </p>
           {isSlow && (
             <p style={{ fontSize: "0.875rem", color: "var(--muted)", lineHeight: 1.5 }}>
-              This is taking longer than usual. Keep this page open while we connect. The first question will not start until you choose Start Game.
+              The game server may be waking up. Keep this page open for up to a minute while we wait for your PIN. You’ll choose when to start the game.
             </p>
           )}
         </div>

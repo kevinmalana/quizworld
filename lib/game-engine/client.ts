@@ -2,6 +2,9 @@ import { gameCommandError } from "@/lib/game/command-errors";
 import { gameServiceUrl, getGameSocketUrl, isPhoenixGameEngine } from "@/lib/game-engine/config";
 
 const REQUEST_TIMEOUT_MS = 15_000;
+// The first launch can wake a sleeping service. Wait for the original PIN;
+// retrying a create after a lost reply could open a second lobby.
+const CREATE_SESSION_TIMEOUT_MS = 60_000;
 type CreatedSession = {
   host_token?: string;
   host_player?: { player_id?: string; player_token?: string };
@@ -9,12 +12,12 @@ type CreatedSession = {
 };
 
 /** One bounded HTTP seam; uncertain commands are never automatically replayed. */
-async function requestPhoenix<T>(path: string, init: RequestInit, fallback: string): Promise<T> {
+async function requestPhoenix<T>(path: string, init: RequestInit, fallback: string, timeoutMs = REQUEST_TIMEOUT_MS): Promise<T> {
   if (!isPhoenixGameEngine) throw new Error("Phoenix game engine is not enabled.");
   const headers = new Headers(init.headers);
   headers.set("Content-Type", "application/json");
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const response = await fetch(`${gameServiceUrl}${path}`, { ...init, headers, signal: controller.signal });
     let body: unknown;
@@ -50,7 +53,7 @@ export async function createPhoenixSession(
       Authorization: `Bearer ${authToken}`,
     },
     body: JSON.stringify(payload),
-  }, "Could not create realtime session.");
+  }, "Could not create realtime session.", CREATE_SESSION_TIMEOUT_MS);
 }
 
 export async function fetchPhoenixSession(pin: string) {

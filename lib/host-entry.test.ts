@@ -51,8 +51,10 @@ test('host loads summaries once, clears account state, launches without answer k
   await p.waitForFunction('window.launches.length===1');
   assert.deepEqual(await p.evaluate('window.reads'),['page','page']);
   assert.deepEqual(await p.evaluate('window.launches[0].opts.payload'),{quiz_id:'bob',game_mode:'classic'});
-  await p.evaluate(`window.launches[0].fail(new Error('Game unavailable'))`);
+  await p.evaluate(`window.launches[0].fail(Object.assign(new Error('Checking game state.'), {reason:'timeout'}))`);
   await launch.waitFor(); assert.equal(await p.evaluate('localStorage.length'),0);
+  assert.match(await p.getByRole('alert').innerText(), /couldn’t confirm.*second lobby/i);
+  assert.equal(await p.evaluate('window.launches.length'),1);
   await launch.click(); await p.waitForFunction('window.launches.length===2');
   await p.evaluate(`window.launches[1].ok('123456')`); await p.waitForFunction('window.routes.length===1');
   assert.deepEqual(await p.evaluate('window.routes'),['/game/123456']);
