@@ -21,3 +21,21 @@ test('mobile library reaches real content before 700px with the counter disclosu
   await expect(note).toBeVisible();
   await expect(note).toContainText('not verified completions');
 });
+
+for (const width of [390, 1440]) {
+  test(`reselecting Explore keeps the current history entry at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto('/explore');
+    await expect(page.locator('.explore-quiz-card').first()).toBeVisible();
+    const entry = await page.evaluate(() => history.state?.quizworldExploreEntry);
+    expect(entry).toBeTruthy();
+    const search = page.locator('.explore-search-input');
+    await search.fill('Local UX');
+    if (width === 390) await page.getByRole('button', { name: 'Menu', exact: true }).click();
+    await page.locator('a[href="/explore"]:visible').filter({ hasText: 'Explore' }).first().click();
+    await expect(page.getByRole('dialog', { name: 'Navigation' })).toBeHidden();
+    await expect(search).toHaveValue('Local UX');
+    await expect(page.locator('.explore-results-badge')).toHaveText(/1 results?/);
+    expect(await page.evaluate(() => history.state?.quizworldExploreEntry)).toBe(entry);
+  });
+}
