@@ -73,7 +73,7 @@ test('whole PIN replaces filled cells from any position, short paste patches onl
   assert.equal(await value(page), '9AB654');
   assert.ok(await page.getByRole('alert').isVisible());
   await page.locator('.join-digit-input').first().press('Enter');
-  assert.equal(await page.evaluate('window.calls.length'), 0, 'a rejected paste must not submit the old room');
+  assert.equal(await page.evaluate('window.calls.length'), 1, 'only the automatic link lookup; a rejected paste must not submit the old room');
   assert.equal(await page.locator('.join-submit-btn').isDisabled(), true);
   await paste(page, 5, '001-abc');
   assert.equal(await value(page), '001ABC');
@@ -82,7 +82,7 @@ test('whole PIN replaces filled cells from any position, short paste patches onl
 
 test('changing rooms retains the draft and locks changes while the join is outstanding', async t => {
   const page = await entry(t, '/join?pin=001-234');
-  await page.locator('.join-submit-btn').click();
+  // The PIN from the link is looked up straight away, no second "Enter Game".
   assert.match(await page.evaluate<string>('window.calls[0].url'), /sessions\/001234$/);
   await page.evaluate(`window.calls[0].reply({session:{status:'waiting'}})`);
   const nickname = page.getByLabel('Nickname');
@@ -127,7 +127,6 @@ test('slow lookup is single-flight, editable and cannot overwrite a newer room',
 
 test('manual presentation codes and explicit game links stay distinct', async t => {
   const page = await entry(t, '/join?pin=ABCDEF');
-  await page.locator('.join-submit-btn').click();
   assert.match(await page.evaluate<string>('window.calls[0].url'), /sessions\/ABCDEF$/);
   await page.evaluate(`window.calls[0].reply({reason:'not_found'},404)`);
   await page.getByRole('alert').waitFor();
@@ -136,9 +135,10 @@ test('manual presentation codes and explicit game links stay distinct', async t 
   assert.deepEqual(await page.evaluate('window.destinations'), ['/present/join?code=GHIJKL']);
 });
 test('slow lookup offers a manual retry without replay or lost input', async t => {
-  const page = await entry(t, '/join?pin=123456');
+  const page = await entry(t, '/join');
   await page.clock.install();
   const submit = page.locator('.join-submit-btn');
+  await paste(page, 0, '123456');
   await submit.click();
   await page.clock.fastForward(3500);
   await page.getByRole('status').waitFor();
@@ -151,4 +151,22 @@ test('slow lookup offers a manual retry without replay or lost input', async t =
   assert.equal(await page.evaluate('window.calls.length'), 2);
   await page.evaluate(`window.calls[1].reply({session:{status:'waiting'}})`);
   await page.getByLabel('Nickname').waitFor();
+});
+
+test('a PIN from the home page or a shared link goes straight to the nickname step', async t => {
+  const page = await entry(t, '/join?pin=ab-12cd');
+  assert.equal(await page.evaluate('window.calls.length'), 1);
+  assert.match(await page.evaluate<string>('window.calls[0].url'), /sessions\/AB12CD$/);
+  assert.equal(await page.locator('.join-submit-btn').innerText(), 'Finding...');
+  await page.evaluate(`window.calls[0].reply({session:{status:'waiting'}})`);
+  await page.getByLabel('Nickname').waitFor();
+  assert.equal(await page.evaluate('window.calls.length'), 1);
+});
+
+test('a link to a missing game stays on the PIN step with the PIN kept for editing', async t => {
+  const page = await entry(t, '/join?pin=123456');
+  await page.evaluate(`window.calls[0].reply({reason:'not_found'},404)`);
+  await page.getByText(/Game not found/).waitFor();
+  assert.equal(await value(page), '123456');
+  assert.equal(await page.locator('.join-submit-btn').isEnabled(), true);
 });
