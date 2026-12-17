@@ -66,6 +66,10 @@ function StudyLibrary({ userId }: { userId?: string }) {
   const [hasMore, setHasMore] = useState(false);
   const [totalCount, setTotalCount] = useState(0);
   const [personalReady, setPersonalReady] = useState(false);
+  const [progressFailed, setProgressFailed] = useState(false);
+  const [progressRetry, setProgressRetry] = useState(0);
+  const [assignmentStatus, setAssignmentStatus] = useState<"loading" | "ready" | "failed">(userId ? "loading" : "ready");
+  const [assignmentRetry, setAssignmentRetry] = useState(0);
   const catalogCursorRef = useRef<{ createdAt: string; id: string } | null>(null);
   const catalogLoadedRef = useRef(0);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -164,7 +168,7 @@ function StudyLibrary({ userId }: { userId?: string }) {
     if (!userId) return;
     let ignore = false;
     async function fetchPersonalData(id: string) {
-      const [progressResult, sessionResult, profileResult, membershipResult] = await Promise.all([
+      const [progressResult, sessionResult, profileResult] = await Promise.all([
         supabase
           .from("study_progress")
           .select("quiz_id, questions_studied, correct, mastery, last_studied")
@@ -180,53 +184,67 @@ function StudyLibrary({ userId }: { userId?: string }) {
           .select("total_xp, study_streak, longest_streak")
           .eq("id", id)
           .maybeSingle(),
-        supabase
-          .from("classroom_members")
-          .select("classroom_id")
-          .eq("user_id", id),
       ]);
 
       if (ignore) return;
-
-      if (progressResult.error) {
-        console.error("Error loading study progress:", progressResult.error);
-      } else {
-        setProgress(progressResult.data ?? []);
+      if (progressResult.error || sessionResult.error || profileResult.error) {
+        throw new Error("Study progress unavailable");
       }
-
+      setProgress(progressResult.data ?? []);
       setSessions(sessionResult.data ?? []);
-
-      if (profileResult.data) {
-        setProfile(profileResult.data);
-      }
-
+      setProfile(profileResult.data);
       setPersonalReady(true);
-      const classroomIds = (membershipResult.data ?? []).map(membership => membership.classroom_id);
-      if (classroomIds.length > 0) {
-        const { data: assignmentRows } = await supabase
-          .from("classroom_assignments")
-          .select("quiz_id")
-          .in("classroom_id", classroomIds);
-        const ids = [...new Set((assignmentRows ?? []).map(assignment => assignment.quiz_id))];
-        if (ignore) return;
-        if (ids.length > 0) {
-          const { data: assignedRows } = await supabase
-            .from("quizzes")
-            .select("id, title, emoji, color, category, created_at, questions(id)")
-            .is("archived_at", null)
-            .in("id", ids);
-          if (!ignore && assignedRows) {
-            const normalized = assignedRows.map(row => ({ ...row, category: canonicalizeCategory(row.category) })) as QuizRow[];
-            setAssigned(normalized);
-          }
-        }
-      }
     }
     void fetchPersonalData(userId).catch(() => {
-      if (!ignore) console.error("Could not load study progress.");
+      if (!ignore) setProgressFailed(true);
     });
     return () => { ignore = true; };
-  }, [userId]);
+  }, [userId, progressRetry]);
+
+  // A failed read is not an empty classroom. Recheck access on each retry.
+  useEffect(() => {
+    if (!userId) return;
+    let ignore = false;
+    async function fetchAssignments(id: string): Promise<QuizRow[]> {
+      const memberships = await supabase.from("classroom_members").select("classroom_id").eq("user_id", id);
+      if (memberships.error) throw memberships.error;
+      const classroomIds = (memberships.data ?? []).map(row => row.classroom_id);
+      if (ignore || !classroomIds.length) return [];
+
+      const assignments = await supabase.from("classroom_assignments").select("quiz_id").in("classroom_id", classroomIds);
+      if (assignments.error) throw assignments.error;
+      const ids = [...new Set((assignments.data ?? []).map(row => row.quiz_id))];
+      if (ignore || !ids.length) return [];
+
+      const { data, error } = await supabase
+        .from("quizzes")
+        .select("id, title, emoji, color, category, created_at, questions(id)")
+        .is("archived_at", null)
+        .in("id", ids);
+      if (error) throw error;
+      return (data ?? []).map(row => ({ ...row, category: canonicalizeCategory(row.category) })) as QuizRow[];
+    }
+    void fetchAssignments(userId).then(rows => {
+      if (ignore) return;
+      setAssigned(rows);
+      setAssignmentStatus("ready");
+    }).catch(() => {
+      if (!ignore) setAssignmentStatus("failed");
+    });
+    return () => { ignore = true; };
+  }, [userId, assignmentRetry]);
+
+  function retryFailedReads() {
+    if (quizError) void loadCatalogPage(hasMore);
+    if (progressFailed) {
+      setProgressFailed(false);
+      setProgressRetry(n => n + 1);
+    }
+    if (assignmentStatus === "failed") {
+      setAssignmentStatus("loading");
+      setAssignmentRetry(n => n + 1);
+    }
+  }
 
   const progressByQuizId = useMemo(
     () => new Map(progress.map((entry) => [entry.quiz_id, entry])),
@@ -316,10 +334,13 @@ function StudyLibrary({ userId }: { userId?: string }) {
         )}
 
         {loading && <p className="study-filter-results" role="status">Loading study sets...</p>}
-        {quizError && (
+        {assignmentStatus === "loading" && <p className="study-filter-results" role="status">Loading assignments...</p>}
+        {(quizError || progressFailed || assignmentStatus === "failed") && (
           <div className="study-error-card" role="alert">
-            <p>{quizError}</p>
-            <button type="button" className="btn btn-secondary" onClick={() => void loadCatalogPage(hasMore)}>Retry</button>
+            {quizError && <p>{quizError}</p>}
+            {assignmentStatus === "failed" && <p>Could not load your classroom assignments.</p>}
+            {progressFailed && <p>Could not load your study progress.</p>}
+            <button type="button" className="btn btn-secondary" onClick={retryFailedReads}>Retry</button>
           </div>
         )}
         {!loading && !quizError && (
@@ -385,7 +406,7 @@ function StudyLibrary({ userId }: { userId?: string }) {
           </>
         )}
 
-        {!loading && !quizError && !hasMore && !filteredQuizzes.length && (
+        {!loading && !quizError && assignmentStatus === "ready" && !hasMore && !filteredQuizzes.length && (
           <div className="card study-empty-card">
             <h2 className="font-display study-empty-title">{isFiltering ? "No matching study sets" : "No study sets available"}</h2>
             {isFiltering ? (

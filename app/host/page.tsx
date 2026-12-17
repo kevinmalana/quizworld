@@ -218,9 +218,10 @@ function HostSetup({ user, preSelectedId }: { user: ReturnType<typeof useAuth>["
   }
   const activeList = catalogRows;
   const selectedQuiz = selectedId ? selectedSummary : null;
+  const emptyQuiz = selectedQuiz?.question_count === 0;
 
   async function handleLaunch() {
-    if (!user || !selectedId || launchingRef.current) return;
+    if (!user || !selectedId || !selectedQuiz || emptyQuiz || launchingRef.current) return;
     launchingRef.current = true;
     const playerName = hostPlayerName.trim() || user.user_metadata?.full_name || user.email?.split("@")[0] || "Host";
     setLaunching(true);
@@ -357,7 +358,7 @@ function HostSetup({ user, preSelectedId }: { user: ReturnType<typeof useAuth>["
         {selectedQuiz && (
           <button
             onClick={handleLaunch}
-            disabled={launching}
+            disabled={launching || emptyQuiz}
             className="btn btn-primary btn-lg host-launch-btn--header"
           >
             {launching ? "Starting..." : `Launch lobby ${gameMode === "survival" ? "💀" : gameMode === "team" ? "👥" : "🚀"}`}
@@ -369,7 +370,11 @@ function HostSetup({ user, preSelectedId }: { user: ReturnType<typeof useAuth>["
       <section className="host-setup" aria-label="Lobby setup">
       <HostSelectedQuiz quiz={selectedQuiz} gameMode={gameMode} onChange={() => setSelectedId(null)} />
 
-      {error && <div className="error-message" role="alert">{error}</div>}
+      {emptyQuiz ? (
+        <div className="error-message" role="alert">
+          This quiz is empty. {selectedQuiz.is_mine ? "Add at least one question or choose another quiz." : "Choose a quiz with at least one question."}
+        </div>
+      ) : error && <div className="error-message" role="alert">{error}</div>}
 
       {/* Game mode selector — top of page */}
       <div className="host-modes-section">
@@ -458,7 +463,7 @@ function HostSetup({ user, preSelectedId }: { user: ReturnType<typeof useAuth>["
               key={quiz.id}
               quiz={quiz}
               selected={selectedId === quiz.id}
-              onClick={() => { setSelectedId(quiz.id); setSelectedSummary(quiz); }}
+              onClick={() => { setError(""); setSelectedId(quiz.id); setSelectedSummary(quiz); }}
             />
           ))}
         </div>
@@ -472,7 +477,7 @@ function HostSetup({ user, preSelectedId }: { user: ReturnType<typeof useAuth>["
         <div className="host-launch-bar">
           <button
             onClick={handleLaunch}
-            disabled={launching}
+            disabled={launching || emptyQuiz}
             className="btn btn-primary btn-lg btn-full"
           >
             {launching ? "Opening lobby..." : `Launch lobby ${gameMode === "survival" ? "💀" : gameMode === "team" ? "👥" : "🚀"}`}

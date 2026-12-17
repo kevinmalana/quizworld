@@ -4,14 +4,14 @@ import { build } from 'esbuild';
 import { chromium } from '@playwright/test';
 
 // Exercise the actual list and cards, controlling only auth + database response order.
-test('study keeps focus, scopes personal reads and ignores stale search, paging and identity responses', async t => {
+async function openStudy(t: import('node:test').TestContext, failure = '') {
   const code = await build({
     stdin: { resolveDir: process.cwd(), loader: 'tsx', contents: `
       import { createRoot } from 'react-dom/client';
       import Study from './app/study/page';
       const root = createRoot(document.getElementById('root'));
       window.renderStudy = id => { window.identity = id; root.render(<Study/>); };
-      window.requests = []; window.personal = [];
+      window.requests = []; window.personal = []; window.failure = ${JSON.stringify(failure)};
       window.renderStudy('alice');` },
     bundle: true, write: false, platform: 'browser', jsx: 'automatic',
     plugins: [{ name:'study-fixtures', setup(b) {
@@ -26,6 +26,7 @@ test('study keeps focus, scopes personal reads and ignores stale search, paging 
             then(done){
               if(table!=='quizzes'||ids){
                 window.personal.push(table);
+                if(window.failure==='offline'||window.failure===table) return done({data:null,error:{message:'offline'}});
                 const rows = {profiles:null,classroom_members:[{classroom_id:'one'}],classroom_assignments:[{quiz_id:'private'}],quizzes:[{id:'private',category:'History',title:window.identity+' assignment'}]};
                 return done({data:rows[table]===undefined?[]:rows[table]});
               }
@@ -43,6 +44,11 @@ test('study keeps focus, scopes personal reads and ignores stale search, paging 
   const sent = (index:number) => p.waitForFunction(`window.requests.length > ${index}`);
   const reply = async (index:number,title:string|null) => {await sent(index); await p.evaluate(`window.requests[${index}].reply(${JSON.stringify(title)})`);};
   const search = p.getByRole('searchbox');
+  return {p,reply,search,sent};
+}
+
+test('study keeps focus, scopes personal reads and ignores stale search, paging and identity responses', async t => {
+  const {p,reply,search,sent}=await openStudy(t);
   await reply(0,'Intro');
   await p.getByText('alice assignment').waitFor();
   const before = await p.evaluate('window.personal.length');
@@ -72,4 +78,41 @@ test('study keeps focus, scopes personal reads and ignores stale search, paging 
   assert.equal(await search.inputValue(),'unavailable');
   await p.getByRole('button',{name:'Retry'}).click(); await reply(8,'unavailable now restored');
   await p.getByText('unavailable now restored').waitFor();
+});
+
+test('Study Retry after initial offline load restores the private assignment and catalog together', async t => {
+  const {p,reply}=await openStudy(t,'offline');
+  await reply(0,null);
+  const retry=p.getByRole('button',{name:'Retry',exact:true});
+  await p.getByText('Could not load study sets.').waitFor();
+  await p.getByText('Could not load your classroom assignments.').waitFor();
+  await p.getByText('Could not load your study progress.').waitFor();
+  await p.evaluate("window.failure=''");
+  await retry.click();
+  await reply(1,'Online');
+  await p.getByText('Online',{exact:true}).waitFor();
+  assert.equal(await p.evaluate("window.personal.filter(t=>t==='classroom_members').length"),2);
+  await p.getByText('alice assignment').waitFor();
+  assert.equal(await p.getByRole('alert').count(),0);
+});
+test('Study retries only failed assignments without clearing a search or refetching progress', async t => {
+  const {p,reply,search}=await openStudy(t,'classroom_assignments');
+  await reply(0,'Intro');
+  const retry=p.getByRole('button',{name:'Retry',exact:true});
+  await retry.waitFor();
+  await search.fill('assignment');
+  await reply(1,'Public assignment');
+  await p.getByText('Public assignment').waitFor();
+  assert.equal(await p.evaluate("window.personal.filter(t=>t==='classroom_members').length"),1);
+  await p.evaluate("window.failure='quizzes'");
+  await retry.click();
+  await p.waitForFunction("window.personal.includes('quizzes')");
+  await p.getByText('Could not load your classroom assignments.').waitFor();
+  await p.evaluate("window.failure=''");
+  await retry.click();
+  await p.getByText('alice assignment').waitFor();
+  assert.equal(await search.inputValue(),'assignment');
+  assert.equal(await p.evaluate('window.requests.length'),2);
+  assert.equal(await p.evaluate("window.personal.filter(t=>t==='study_progress').length"),1);
+  assert.equal(await p.getByRole('alert').count(),0);
 });
