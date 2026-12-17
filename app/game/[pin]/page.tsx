@@ -710,16 +710,6 @@ export default function GamePage() {
   if (gameStatus === "active" && currentQuestion) {
     return (
       <div className="container game-container play-focus">
-        {/* Answer feedback flash overlay */}
-        {answerFeedback && (
-          <div className={`game-feedback-overlay ${answerFeedback === "correct" ? "is-correct" : answerFeedback === "wrong" ? "is-wrong" : "is-pending"}`}>
-            <div className="game-feedback-icon">{answerFeedback === "correct" ? "✅" : answerFeedback === "wrong" ? "❌" : "✓"}</div>
-          </div>
-        )}
-        {/* Score pop */}
-        {scorePop !== null && (
-          <div className="game-score-pop">+{scorePop.toLocaleString()} pts</div>
-        )}
 
         <GameNotice notice={notice} />
         {reconciliationControl}
@@ -805,6 +795,15 @@ export default function GamePage() {
   if (gameStatus === "reveal" && currentQuestion) {
     return (
       <div className="container game-container play-focus">
+        {/* Set when Phoenix confirms the result, so they belong on the reveal screen. */}
+        {answerFeedback && (
+          <div className={`game-feedback-overlay ${answerFeedback === "correct" ? "is-correct" : "is-wrong"}`} role="status">
+            <div className="game-feedback-icon" aria-label={answerFeedback === "correct" ? "Correct" : "Wrong"}>{answerFeedback === "correct" ? "✅" : "❌"}</div>
+          </div>
+        )}
+        {scorePop !== null && (
+          <div className="game-score-pop" aria-live="polite">+{scorePop.toLocaleString()} pts</div>
+        )}
         <GameNotice notice={notice} />
         {reconciliationControl}
         <GameProgressBar currentIndex={currentIndex} totalQuestions={totalQuestions} compact />

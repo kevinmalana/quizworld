@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import { readFileSync } from "node:fs";
+
 import { scorePopPoints } from "./score-pop";
 
 test("the pop shows the points Phoenix awarded, whatever the question is worth", () => {
@@ -17,4 +19,16 @@ test("no pop for wrong, unscored, missing or malformed answers", () => {
   assert.equal(scorePopPoints({ is_correct: true, points_awarded: "900" }), null);
   assert.equal(scorePopPoints({ is_correct: true, points_awarded: 0 }), null);
   assert.equal(scorePopPoints(null), null);
+});
+
+test("score pop and right/wrong flash render on the reveal screen, where they are set", () => {
+  // Both are set when the round turns to "reveal"; drawing them only on the
+  // active-question screen meant players never saw them (found in a live game).
+  const page = readFileSync(new URL("../../app/game/[pin]/page.tsx", import.meta.url), "utf8");
+  const reveal = page.slice(page.indexOf('if (gameStatus === "reveal" && currentQuestion)'));
+  const active = page.slice(page.indexOf('if (gameStatus === "active" && currentQuestion)'), page.indexOf('if (gameStatus === "reveal" && currentQuestion)'));
+  assert.ok(reveal.length > 0 && active.length > 0);
+  assert.match(reveal.slice(0, 1500), /game-score-pop/);
+  assert.match(reveal.slice(0, 1500), /game-feedback-overlay/);
+  assert.doesNotMatch(active, /game-score-pop|game-feedback-overlay/);
 });
