@@ -1,6 +1,12 @@
 # QuizWorld live-game engine contracts
 
-This document describes the live **quiz** engine, not presentation sessions or self-paced study. Checkpoint/outbox contracts were refreshed against `487a7c2b6c65ca920344c03fc50d93a2f7fc8b26` (2026-10-28); [AUDIT.md](AUDIT.md) retains historical audit evidence, not a current deployment receipt. See [CONTEXT.md](CONTEXT.md) for domain vocabulary.
+This document describes the live **quiz** engine, not presentation sessions or self-paced study. The October 2026 checkpoint/outbox baseline still matches the deployed Phoenix service; [AUDIT.md](AUDIT.md) retains historical measurements, not a deployment receipt. See [CONTEXT.md](CONTEXT.md) for vocabulary.
+
+## Production topology and smoke check
+
+- [QuizWorld](https://www.quizworld.xyz) is the Vercel frontend. [Phoenix on Render](https://quizworld-xs0g.onrender.com) owns live multiplayer; its health endpoint is [`/api/health`](https://quizworld-xs0g.onrender.com/api/health). Supabase project `tqmygnkwkjtkteguemya` handles auth, quiz data and saved reports. Redis checkpoints live game state separately.
+- Health `build_sha` identifies the Phoenix build, not the frontend release SHA. `redis: true` means a Redix process is registered, not that Redis responds or has durably stored anything. The Render free tier has taken roughly 30 seconds to wake on a cold start; that is an observation, not an SLA. If lookup times out on a cold service, check health and retry the lookup once warm rather than assuming the room is missing. Do not replay an uncertain create.
+- The VPS-only handoff `/root/quizworld-evidence/CURRENT.md` records current deployment/CI and the separate 2026-12-17 production smoke: one signed-in host, two guest players, eight questions, reveal, podium and `/report/<PIN>`. This is a game/report acceptance receipt, not capacity or Redis-fault acceptance.
 
 ## Module ownership and the seam
 
@@ -21,7 +27,7 @@ HTTP SessionController / Phoenix GameChannel / GameLive
 ```
 
 - `Game` contains game rules, answer locking, scoring, mode rules and snapshot projection. It has no Redis/network calls, but reads UTC directly and generates credentials; it is not a completely pure module.
-- `GameServer` serializes changes to a room. Successful mutations prepare timers, persist the game and publish role-scoped snapshots before replying. Timer callbacks follow a separate, substantially duplicated publication path.
+- `GameServer` serializes room changes. Accepted commands prepare timers, attempt a checkpoint and publish role-scoped views before replying. Timer callbacks have a separate publication path. `Games` publishes the initial public and host views after starting the room actor.
 - `Games` is the external seam for transports. Callers should not reproduce lookup/recovery logic. A missing actor and an uncertain command outcome are different results.
 - `GameStore` has two actual adapters: production `StateStore` and local `TestGameStore`. Persist/delete operations return `:ok | {:error, reason}`. The live actor logs checkpoint failures, emits failure telemetry and schedules a one-second retry; gameplay continuing is not proof that Redis accepted the checkpoint.
 - `ResultSync` creates a durable report through `record_game_result_v2`, separately from live Redis recovery. A live game acknowledgment is not a durable-report acknowledgment.
@@ -43,6 +49,15 @@ HTTP SessionController / Phoenix GameChannel / GameLive
 
 Timeout is **not cancellation**. The queued request may subsequently lock an answer. The browser reconciles using the credentialed reconnect endpoint, preserving composed host/player authority and same-revision own-answer evidence. If that read fails, the game remains visible and Check game status retries only the read. Socket/REST command errors retain structured reasons; public HTTP read timeout/unavailable are 504/503 (action/reconnect failures retain their 422 compatibility status). There are no command IDs, cross-transport exactly-once delivery, cancellation or durable acknowledgments.
 
+A 404 from a session lookup is not conclusive proof that a PIN never existed or expired: with no live actor, a checkpoint-store read or restore error other than timeout/unavailable is also mapped to 404 (`SessionController.show/2`). On a cold or degraded service, check `/api/health` before telling a user the room is gone.
+
+### Browser entry and transport map
+
+- **Create:** a signed-in host calls `POST` session create (up to 60 s during a cold start, never replayed). Phoenix loads the quiz and issues the PIN and host token.
+- **Lookup/join:** `/join?pin=X` (home form, QR, shared link) makes one automatic lookup; a waiting room opens nickname/avatar selection. Players need no account; Phoenix issues a player ID/token. A saved player session (`qw_player_session_<PIN>`, 24-hour expiry, sessionStorage first) goes straight to `/game/<PIN>`.
+- **Play:** when the channel is connected, answers go over `player:answer`; if it is disconnected before dispatch, the REST action route is used. After an uncertain outcome the browser only does credentialed reads — never an automatic mutation replay on the other transport. While disconnected, the page polls every five seconds.
+- The browser renders a countdown and can request reveal, but Phoenix owns timing and scoring.
+
 Snapshots add the nonsecret `game_instance_id`. Channels bind to the atomically authorized instance, reject replacement-instance publications, and reauthorize command reply snapshots with credentials rather than cached roles. This prevents a prior host channel receiving a later room's private answers when a PIN is reused. It does not add expected-question fencing to every mutation.
 
 `GameServer.snapshot(pin, role)` and `Games.snapshot_for_role(pin, role)` remain **trusted internal interfaces**, not authorization checks. Do not expose caller-selected roles through an HTTP/Channel parameter.
@@ -52,9 +67,12 @@ Snapshots add the nonsecret `game_instance_id`. Channels bind to the atomically 
 ```text
 waiting -- start(host, at least one player, nonempty quiz) --> active
 active  -- host reveal / deadline / all eligible answered --> reveal
-reveal  -- host advance / 15-second auto-advance ----------> active(next)
-reveal  -- last question / survival fewer than two alive --> finished
+reveal  -- host advance / 15-second auto-advance ----------> advance decision
+            advance decision: more questions (and survival has 2+ alive) --> active(next)
+                              otherwise ----------------------------------> finished
 ```
+
+Finishing is never automatic on its own: it happens only through that advance step (host- or timer-triggered). Correct-option disclosure at reveal/finish applies to scored questions only; polls have no correct option.
 
 | State | Permitted operations | Important effects |
 |---|---|---|
@@ -67,7 +85,7 @@ Additional current behavior:
 
 - `start` with a valid host token outside `waiting` returns the unchanged game. At the server layer this is not side-effect-free: it still resets timers and publishes/persists a snapshot. Repeated start during reveal can postpone auto-advance. This audit does **not** change that behavior.
 - Host disconnect does not pause the game. Nonresponding players remain in the roster; Presence is connection information, not answer eligibility. There is no player-removal operation in this engine.
-- Question and auto-advance messages carry the question index and check the expected phase. Old-round messages cannot advance a later round. Cleanup messages are untagged; see risks.
+- Question and auto-advance messages carry the question index and check the expected phase. Old-round messages cannot advance a later round. Cleanup messages are fenced by timer reference (see Recovery and durability limits).
 - Backend starts all modes with one or more players. Any frontend two-player minimum for survival/team is a stricter UI policy, not an engine invariant.
 
 ## Timing and scoring
@@ -119,17 +137,17 @@ These topics remain scoped by **PIN**, not game instance. Atomic initial snapsho
 - Child startup attributes carry an instance ID. Recovery references fetch the latest stored game rather than keeping a stale full game in a supervisor child spec.
 - Restore callers do not write the store. Only the Registry-owning actor upgrades legacy instance IDs and persists recovered state; a lagging restore cannot roll back a newer actor's acknowledged roster.
 - Stored active games preserve the original question start. Timer references are cleared for production persistence; in-flight result sync becomes pending. TestGameStore is in-memory and does not model Redis serialization, TTL or failure.
-- Waiting inactivity cleanup is two hours; active/reveal cleanup one hour; finished cleanup fifteen minutes. Transitions reset cleanup timers. Timer-reference fencing ignores already-delivered canceled cleanup events. Finished games with sync not succeeded postpone cleanup.
+- Waiting inactivity cleanup is two hours; active/reveal cleanup one hour; finished cleanup fifteen minutes. Transitions reset cleanup timers. Timer-reference fencing ignores already-delivered canceled cleanup events. Finished games with sync not succeeded postpone cleanup. Snapshot deletion at cleanup is best effort (its result is not checked); the pending outbox is durable only after a successful write.
 - Active/successfully synchronized Redis snapshots use a six-hour TTL refreshed by writes. Unsent finished results are also retained in a **non-expiring, instance-keyed outbox** and pending index; PIN reuse and ordinary snapshot deletion do not erase that report. This is not protection from loss of Redis storage itself or a failure before its first successful checkpoint.
 - `StateStore` surfaces absent Redis and transport/write errors instead of claiming success; missing or undecodable game payloads return `:not_found`. A failed checkpoint is observable and retried, but the actor can still acknowledge live gameplay while durability is degraded.
 - On ordinary child restart, missing/mismatched stored state can cause initialization from creation attributes (fresh credentials/empty roster). Restore-only references fail instead. No production failover guarantee is made.
 - The room result-sync task retries reported failures with bounded exponential delay (maximum sixty seconds). Its in-memory status can remain `:in_flight` after an externally killed/hung task. Independently, `ResultRecovery` scans the Redis outbox at boot and periodically, with monitored tasks and bounded attempts. It can retry persisted pending reports without browser traffic or room restoration. A payload-matching acknowledgment removes only the exact outbox version sent, so a late completion cannot overwrite a newer checkpoint or reused PIN.
-- Redis recovery and durable Supabase reports are separate. Result payloads contain per-question analytics and game instance identity. This local audit validates payload/test contracts, not deployed RPC atomicity or successful live writes.
+- Redis recovery and durable Supabase reports are separate. The host report (`/api/reports/[pin]`) checks the signed-in host's ownership and picks that host's newest row among recent PIN matches, because PINs are reused; a report can appear later than the live finish. Result payloads contain per-question analytics and game instance identity. This local audit validates payload/test contracts, not deployed RPC atomicity or successful live writes.
 - Redis alone does **not** make multi-node mutation safe. Without a distributed owner/fencing scheme two nodes can restore and mutate the same PIN independently.
 
 ## Verification
 
-From `services/quizworld_realtime`:
+From `services/quizworld_realtime` (requires `redis-server` on `PATH`; the full suite launches isolated local Redis even with production variables unset):
 
 ```sh
 env -u REDIS_URL -u SUPABASE_URL -u SUPABASE_SERVICE_ROLE_KEY MIX_ENV=test mix test --seed 0

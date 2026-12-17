@@ -1,15 +1,15 @@
 # Profile guards and durable API quota
 
-Candidate: `20261025120000_profile_guards_durable_ai_quota.sql` (apply **only this exact file**, transactionally, after review). No production changes are made by the regression harness.
+> Status (verified 2026-12-17): applied in production as hosted version `20261026031040` (source `20261025120000_profile_guards_durable_ai_quota.sql`). Pre-fix inventory and rollout steps are historical. Do not re-run the migration; inspect exact live definitions and ACLs before making changes. See the [applied change index](../../docs/permission-repairs.md#applied-database-changes).
 
-## Contract / live inventory
+## October 2026: pre-fix inventory and applied contract
 
-Read-only inventory of project `tqmygnkwkjtkteguemya` found:
-- `profiles` has broad anon/authenticated INSERT/UPDATE grants despite owner UPDATE RLS. There is no INSERT policy. Owner UPDATE permits editing admin/XP/streak columns unless column privileges are narrowed.
-- Actual profile form sends `username`, `display_name`, `avatar`, `updated_at`, and optionally `username_changed_at`. Grant authenticated UPDATE only for these; no browser INSERT is needed. Revoke table **and individual column** INSERT/UPDATE, including PUBLIC, so old column grants cannot defeat the fix. Existing SELECT/DELETE RLS and service-role access stay unchanged.
-- `auth.users` AFTER INSERT -> `handle_new_user()` is postgres-owned SECURITY DEFINER and inserts `(id, username)`. Profiles BEFORE INSERT -> `set_default_display_name()` populates name/avatar. Neither function/trigger is replaced. Narrow browser grants do not impede the definer.
-- Atomic completion and its internal function are postgres-owned SECURITY DEFINER. Completion remains authenticated/service callable; internal is postgres-only. Legacy `increment_xp(uuid,integer)` / `update_study_streak(uuid)` are already service-only in live production; repeat their client revocations defensively without changing their service grants.
-- New `ai_request_quotas` table / `consume_ai_request_quota(uuid,text)` RPC are not yet deployed. The repository uses untyped Supabase clients, not a checked-in generated database type file.
+Before the repair, read-only inventory of project `tqmygnkwkjtkteguemya` found broad anon/authenticated INSERT/UPDATE grants on `profiles`, no INSERT policy, and owner UPDATE RLS that allowed edits to sensitive columns. The durable quota table and RPC were not yet deployed at that point.
+
+- Authenticated UPDATE is now restricted to `username`, `display_name`, `avatar`, `updated_at`, and `username_changed_at`. The migration revoked table **and individual column** INSERT/UPDATE, including PUBLIC, before granting the five columns; browser INSERT is not needed. Existing SELECT/DELETE RLS and service-role access stay unchanged.
+- `auth.users` AFTER INSERT -> `handle_new_user()` is postgres-owned SECURITY DEFINER and inserts `(id, username)`. Profiles BEFORE INSERT -> `set_default_display_name()` populates name/avatar. Neither function/trigger was replaced. Narrow browser grants do not impede the definer.
+- Atomic completion and its internal function are postgres-owned SECURITY DEFINER. Completion remains authenticated/service callable; internal is postgres-only. Legacy `increment_xp(uuid,integer)` / `update_study_streak(uuid)` were already service-only; the migration repeated client revocations without changing service grants.
+- The October 28 hosted audit (`/root/quizworld-evidence/audit-20261028/REPORT.md`, VPS-only) observed the quota RPC live with no browser EXECUTE and sensitive profile updates denied. The repository still uses untyped Supabase clients, not a generated database type file.
 
 ## Durable semantics
 
@@ -17,7 +17,15 @@ All seven current guarded routes keep their existing per-minute limits. All four
 
 Only service_role may execute the RPC; neither browser role can inspect or modify the table or invoke the RPC. Even service_role has no direct table DML grant: the pinned-search-path SECURITY DEFINER function is the write seam. The server first verifies identity with `auth.getUser()` and sends that ID, never request-supplied identity. No browser service key.
 
-The server requires `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, and server-only `SUPABASE_SERVICE_ROLE_KEY`. Missing migration/key, RPC error/timeout, or malformed decision -> **503 with Retry-After: 60**, no provider call. Limit denials -> 429 with database retry/reset headers. Existing callers already await the async guard; no route or frontend edits required. Provider output/token caps remain unchanged.
+The identity stage uses `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY`; the quota stage also needs the server-only `SUPABASE_SERVICE_ROLE_KEY`.
+
+| Guard outcome | HTTP result |
+|---|---|
+| Identity cannot be resolved, including auth-client initialization or `auth.getUser()` failure | `401` |
+| Identity verified, but the quota check fails (service configuration, missing RPC/migration, RPC error, five-second timeout, or malformed decision) | `503`, `Retry-After: 60` |
+| Database returns a valid route/daily denial | `429` with `Retry-After`, `X-RateLimit-Limit`, `X-RateLimit-Remaining: 0`, and `X-RateLimit-Reset` |
+
+None of these outcomes calls the provider. Existing callers await the async guard; provider output/token caps are unchanged.
 
 Reservations are conservative: later input/provider failure, lost RPC responses, and retries can consume allowance; never refund a possibly spent request. A fresh migration starts empty (old in-memory counts cannot be recovered). This is an account quota, **not a global money cap**; provider/account hard spend limits remain an independent operational gate, especially for signup abuse.
 
@@ -41,20 +49,18 @@ AUDIT_GUARDS_BASELINE=1 python3 supabase/tests/test_audit_data_guards.py AuditDa
 ```
 Expected failure: owner-sensitive updates succeed with reported pre-fix grants. Baseline inserts remain RLS-denied, so the baseline is not claimed to have an INSERT-policy exploit.
 
-## Candidate verification
+## October 2026: candidate verification
 
 - Profile/quota PostgreSQL suite: **12 passed**. Concurrent route test admits exactly 10 of 30; cross-route daily race at count 49 admits exactly 1 of 20. All seven route limits and both expiry paths exercised.
 - Completion/assignment PostgreSQL command: **31 passed**, including real completion/replay after narrowed profile privileges.
-- Targeted TypeScript guard/insights/recovery/RPC checks: **20 passed**; quality and project typecheck passed.
+- A separate combined TypeScript run for guard/insights/recovery/RPC checks had **20 passed**; it is not the two-file guard/insights command above. Quality and project typecheck passed.
 - Production Next build passed using offline dummy Supabase build configuration (`http://127.0.0.1:9`, no real keys). Existing Next middleware-deprecation/Edge Runtime webpack warnings remain.
-- Full unit attempt: **211 passed, 1 failed** because `lib/report-followup.test.ts` invokes Phoenix compilation and this new worktree initially had no Hex dependencies. Reusing main's dependency source exposed lock-version mismatches (thousand_island/hpax/mint/plug/req/bandit/phoenix/phoenix_live_view), so the full-suite gate is **not claimed passed**. No lockfile/source was changed and no production/backend work was done to work around it. Parent should rerun full checks with dependencies matching this branch's `mix.lock`.
-- No live paid AI, production DDL/DML, push, or deploy performed. Live ordinary-client/signup and post-deploy readback remain operator-owned.
+- October full unit attempt: **211 passed, 1 failed** because `lib/report-followup.test.ts` invokes Phoenix compilation and the audit worktree initially lacked Hex dependencies. Reusing main's dependency source exposed lock-version mismatches (thousand_island/hpax/mint/plug/req/bandit/phoenix/phoenix_live_view). No lockfile/source was changed. Later main CI is green in `/root/quizworld-evidence/CURRENT.md`; the October failure is not an open release gate. Use dependencies matching the target `mix.lock` for future runs.
+- The candidate worker made no paid AI call, production DDL/DML, push or deploy. The later hosted ACL evidence and main CI do not prove paid-provider acceptance or a provider billing cap.
 
-## Exact application and readback (parent/operator only)
+## Historical rollout and readback
 
-1. Verify the project/ref, current profile columns, signup function owner/security mode, completion owner/security mode, and current grants. Review the exact migration file. No generic `db push` or historical migration replay.
-2. Apply that file with the supported exact migration path in one transaction. An error before commit must roll back all statements. Apply the DB migration **before** deploying this server limiter. Existing app remains compatible during rollout.
-3. Verify after commit:
+The reviewed file was applied transactionally before deploying the server limiter. That rollout is complete. Do not use generic `db push`, replay this file, or replay historical migrations. Before any separately authorized correction, verify the target project, live profile columns, signup/completion owners and security modes, and current grants and definitions. These are read-only catalog checks from the rollout:
 ```sql
 SELECT grantee, privilege_type FROM information_schema.role_table_grants
 WHERE table_schema='public' AND table_name IN ('profiles','ai_request_quotas')

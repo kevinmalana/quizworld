@@ -1,3 +1,5 @@
+> **Status (verified 2026-12-17): COMPLETED — historical rollout record, not a backlog.** Shipped in backend PR #5 (`809c13e`) and frontend PR #4 (`5a08479`). Both recovery migrations were applied: hosted migration history records `20260820140000` and `20260820150000`. Do not branch from the old baseline, repeat the rollout, replay SQL or migration history, or reset production. Start new work from `origin/main` and follow `docs/release.md` for releases.
+
 # QuizWorld recovery implementation record — 2026-08-20
 
 ## Scope
@@ -47,7 +49,7 @@ The audit was read-only. It confirmed that production had no tracked migration h
 - Removed the invalid browser game-result fallback.
 - Preserved and displayed AI confidence, rationale and citations for author review.
 
-## Required rollout order
+## Required rollout order (historical)
 
 Production has no historical entries in `supabase_migrations.schema_migrations`. Do not run a generic history replay or `db push`. Apply only the two reviewed migration files through the Supabase migration API so each new recovery migration is recorded from this controlled baseline.
 

@@ -1,14 +1,14 @@
 # Engine audit: findings, decision and local evidence
 
-> Historical audit/load measurements below describe the original two-module candidate. Subsequent independent-review remediation adds instance-fenced channels and credentialed command replies, private browser reconciliation, read-only restore callers, cleanup timer references, and PID-pinned dispatch (including `:noproc` after dispatch). See `README.md` for current contracts. The load measurements were not rerun after those repairs and do not establish production capacity. Store failure masking, multi-node ownership, task watchdog and durable-report guarantees remain unresolved.
+> Status (verified 2026-12-17): historical September 2026 audit and two-module candidate measurements, not a current deployment or open-issues register. The command/authorization repair and later hardening landed; superseded findings are marked below. See [current engine contracts](README.md) and the VPS-only `/root/quizworld-evidence/CURRENT.md` for live health/build and the later host-plus-two-guest, eight-question production game and report receipt. Neither the September probe nor the December smoke establishes production capacity or exhaustive Redis failure acceptance.
 
 Date: 2026-09-13. Source baseline: `d284a567c7b3f0c27518b2554d943b80c48a7191`. Scope is Phoenix live-game backend and engine documentation only. No frontend code, schemas, dependencies, production rooms, reports or credentials were changed. No deployment is authorized by this document.
 
-## Operational truth
+## September 2026 deployment observation
 
-Remote main was read with `git ls-remote origin refs/heads/main`; the isolated worktree was created from that full SHA, not the intentionally stale canonical checkout. Live backend `/api/health` eventually returned `status: ok`, `redis: true`, build SHA `82dfcb05c9ffbedaafb42cc3b8a399fbae790cdf`. Its entire `services/quizworld_realtime` Git subtree is identical to main's subtree. A live backend health request initially timed out; subsequent read succeeded. Health is a build/process signal, not proof Redis writes or result RPCs are healthy.
+Remote main was read with `git ls-remote origin refs/heads/main`; the isolated worktree was created from that full SHA, not the intentionally stale canonical checkout. At the time, live backend `/api/health` eventually returned `status: ok`, `redis: true`, build SHA `82dfcb05c9ffbedaafb42cc3b8a399fbae790cdf`. Its `services/quizworld_realtime` subtree matched September main. The first health request timed out; a later read succeeded. This is a historical build/process observation, not proof of Redis writes or result RPC health.
 
-## Ranked deep-module opportunities
+## September 2026 ranked deep-module opportunities
 
 | Priority / decision | Evidence and friction | Proposed seam / trade-off |
 |---|---|---|

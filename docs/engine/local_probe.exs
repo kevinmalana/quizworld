@@ -1,6 +1,11 @@
 # Run from services/quizworld_realtime with MIX_ENV=test mix run --no-start
 # ../../docs/engine/local_probe.exs OUTPUT.json [BASELINE_SHA]
 # Synthetic local actors only: no HTTP/WebSocket clients, Redis or Supabase I/O.
+# Requires the service's Mix test/Hex dependencies. Writes JSON to OUTPUT.json.
+# Endpoint serving and successful result sync are disabled; this does not test durability.
+# Default path was checked against source on 2026-12-17, not executed.
+# BASELINE_SHA overlays only two modules; on a newer tree this is a hybrid.
+# Timing and timeout samples are observations, not acceptance or capacity thresholds.
 if Mix.env() != :test, do: raise("This probe requires MIX_ENV=test")
 [output | optional_baseline] = System.argv()
 

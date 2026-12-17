@@ -1,8 +1,26 @@
 # Private membership / assignment permission repair
 
-## Scope and observed production state
+> Status (verified 2026-12-17): applied in production as hosted versions `20260915175100` and `20260915175136`. The pre-fix inventory and rollout steps below are historical. Do not re-run them; inspect live definitions and ACLs before any new change. Never use generic `db push` or `db reset` against production.
 
-Read-only MCP inspected project `tqmygnkwkjtkteguemya`; **no production SQL write, migration, membership mutation, deploy, or push** was performed by this worker.
+## Applied database changes
+
+All entries below are applied in Supabase project `tqmygnkwkjtkteguemya`. The source files are under [`supabase/migrations`](../supabase/migrations); hosted versions come from the recorded history, not from the source filenames. The VPS-only release receipt `/root/quizworld-repair-evidence/COMPLETED-RELEASE.md` records exact definition/ACL readback and ordinary-account verification. See `/root/quizworld-evidence/CURRENT.md` for current deployment state.
+
+| Reviewed source file | Recorded hosted version | Scope or safe-disable boundary |
+|---|---|---|
+| `20260820140000_quizworld_recovery_compatibility.sql` | `20260820140000` | Recovery compatibility baseline; not a rollback path. |
+| `20260820150000_quizworld_recovery_lockdown.sql` | `20260820150000` | Recovery lockdown baseline; do not restore earlier broad grants. |
+| `20260902045027_teacher_classroom_launch.sql` | `20260902045027` | Classroom launch baseline. |
+| `20260915120000_private_code_membership_permissions.sql` | `20260915175100` | Private code redemption and assignment permissions; see safe disable below. |
+| `20260915133000_adjacent_membership_hardening.sql` | `20260915175136` | Pin/manual completion guards and hardened helpers; see follow-up safe disable below. |
+| `20260915190000_assigned_private_quiz_access.sql` | `20260915185016` | [Assigned private quiz reads](assigned-private-quiz-access.md#safe-disable); retain restrictive child guards. |
+| `20260915200000_study_completion_access_guard.sql` | `20260915185040` | [Completion/replay guard](study-completion-access-guard.md#migration-and-security-review); never expose the internal body. |
+| `20260915210000_teacher_assigned_study_progress.sql` | `20260915192123` | [Teacher progress](../supabase/tests/teacher-progress.md#historical-rollout-and-safe-disable); withdraw only the teacher SELECT policy. |
+| `20261025120000_profile_guards_durable_ai_quota.sql` | `20261026031040` | [Profile and quota guards](../supabase/tests/audit-data-guards.md#safe-rollback--disable); retain ACLs and counters. |
+
+## September 2026: scope and pre-repair production inventory
+
+Read-only MCP inspected project `tqmygnkwkjtkteguemya`; **no production SQL write, migration, membership mutation, deploy, or push** was performed by the original audit worker.
 
 The actual tables are `trivia_groups`, `trivia_group_members`, `classrooms`, `classroom_members`, `classroom_assignments`. All five have RLS enabled. `anon` and `authenticated` have SELECT/INSERT/UPDATE/DELETE table grants; policies, not missing table grants, control these failures.
 
@@ -23,9 +41,9 @@ Working comparison: existing `create_classroom_with_teacher` uses SECURITY DEFIN
 
 Live joins have unique `join_code`; membership pairs have unique `(group_id,user_id)` / `(classroom_id,user_id)`; roles are CHECK-constrained. Live aggregate validation found no non-six-character-uppercase-alphanumeric stored codes. No non-internal triggers were found on either membership table or assignments. Existing assignment deletion cascades to `assignment_completions` and `notifications`; this migration does not change those FKs.
 
-Recorded live migration history contains only `20260820140000`, `20260820150000`, `20260902045027`; older schema/policies exist outside recorded history. **Never generic db push/reset.**
+The pre-repair hosted history contained only `20260820140000`, `20260820150000`, `20260902045027`; older schema/policies exist outside recorded history. This was not a complete schema inventory.
 
-## Exact proposal
+## Applied permission repair
 
 `supabase/migrations/20260915120000_private_code_membership_permissions.sql`
 
@@ -33,15 +51,15 @@ Recorded live migration history contains only `20260820140000`, `20260820150000`
 2. Use `auth.uid()` exclusively; no actor or role parameter. Reject missing identity. Normalize surrounding spaces/case, require exactly six ASCII letters/digits, use exact equality (not wildcard). Invalid and nonexistent codes share the same message.
 3. Insert only member/student. Unique constraints + ON CONFLICT DO NOTHING make concurrent/repeated joins idempotent and preserve existing elevated roles. Ordinary members can leave and redeem again. No SELECT policy changes.
 4. Lock down direct memberships: public group self-join as member; own group bootstrap as admin; own classroom bootstrap as teacher. A private resource UUID alone is not sufficient. Existing atomic classroom creation remains unchanged.
-5. Require actual same-classroom teacher membership for assignment create/delete; preserve assigned_by=self on create.
+5. Require actual same-classroom teacher membership for assignment create/delete; preserve assigned_by=self on create. INSERT still lets that teacher reference another creator's quiz. It does not grant private reads: [creator-consented assignment reads](assigned-private-quiz-access.md), [guarded Study completion](study-completion-access-guard.md), and [teacher progress visibility](../supabase/tests/teacher-progress.md) are separate protections.
 6. Frontend uses RPC for codes, checks errors/nonempty replies, and requires exactly one returned row for assignment deletion and adjacent membership mutations. No false navigation or success on zero-row failure.
 
 There is no generated database types file or typed Database generic in this source: `lib/supabase/client.ts` deliberately exports broad `SupabaseClient`. No fabricated type generation is claimed. New RPC signatures are exercised at the actual Supabase HTTP transport boundary.
 
 ## Review / risks
 
-- Self-reviewed for least privilege, search_path, function ACL, actor derivation, role immutability, exact lookup, conflict behavior and preserved private SELECT rules; **independent parent review is still required before applying**.
-- New functions explicitly revoke PUBLIC/anon and grant authenticated. SECURITY DEFINER is necessary to redeem a private code before membership, and is limited to the exact resource and current identity.
+- The original review covered least privilege, `search_path`, function ACLs, actor derivation, role immutability, exact lookup, conflict behavior and preserved private SELECT rules. The release receipt above supersedes the pre-apply review gate.
+- The RPCs revoke PUBLIC/anon and grant authenticated. SECURITY DEFINER is needed to redeem a private code before membership and is limited to the exact resource and current identity. Classroom/group invitations require a signed-in account and are separate from [multiplayer PIN join](engine/README.md#browser-flow-and-transport), which can issue guest credentials.
 - A six-character code is a bearer invitation. Existing UUID-derived defaults provide only a short code space; this patch does not add account/IP rate limiting or code rotation. Do not claim brute-force resistance. Rate limiting/longer rotating invites are a follow-up product/security decision.
 - Existing rows/roles are not rewritten. Prior unauthorized memberships cannot be identified safely from role alone; audit existing elevated memberships before treating historical data as trusted.
 - Deletion now works as designed and existing CASCADE removes completion/reminder rows. No bulk cleanup in this migration.
