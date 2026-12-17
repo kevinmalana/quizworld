@@ -37,7 +37,8 @@ export async function installPublicCatalogFixture(page: Page, baseURL: string) {
       return route.fulfill({
         status: 200,
         contentType: 'application/json',
-        headers: { 'content-range': '0-0/1' },
+        // PostgREST exposes the exact count to the browser across origins.
+        headers: { 'content-range': '0-0/1', 'access-control-expose-headers': 'content-range' },
         body: request.method() === 'HEAD' ? '' : JSON.stringify([quiz]),
       });
     }

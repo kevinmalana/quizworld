@@ -17,7 +17,11 @@ function createError(status: number, body: unknown, fallback: string) {
   const error = gameCommandError(body, fallback);
   if (error.reason === "timeout" || error.message === "timeout") return gameCommandError({ reason: "timeout" });
   if (error.reason === "unavailable") return error;
+  if (status === 503 && error.message === "missing_config") {
+    return gameCommandError({ message: "Quiz data is temporarily unavailable." });
+  }
   if (status === 401 || status === 403 || (status === 404 && error.message === "Quiz not found.") ||
+      (status === 429 && error.message === "Too many requests. Please try again shortly.") ||
       (status === 500 && error.message === "Supabase auth verification is not configured") ||
       (status === 503 && error.message === "Quiz data is temporarily unavailable.") ||
       (status === 422 && ["quiz_id is required", "Nickname is required.", "A live session with this PIN already exists."].includes(error.message))) {

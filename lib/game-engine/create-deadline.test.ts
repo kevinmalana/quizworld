@@ -62,6 +62,7 @@ test('create distinguishes uncertain replies from definite refusals before savin
     Response.json({message:'Busy'}, {status:503}),
     Response.json({reason:'proxy_failure'}, {status:504}),
     Response.json({error:'unrecognized'}, {status:422}),
+    Response.json({error:'unrecognized'}, {status:429}),
     new Response('not JSON', {status:502}),
     Response.json({error:'unavailable'}, {status:422}), Response.json({error:'timeout'}, {status:422}),
     Response.json({error:'Session not found.'}, {status:422}),
@@ -76,6 +77,7 @@ test('create distinguishes uncertain replies from definite refusals before savin
   reply = Response.json({reason:'timeout'}, {status:504});
   await assert.rejects(launch(), { reason:'timeout' });
   const refusals = [
+    [429, 'Too many requests. Please try again shortly.'],
     [404, 'Quiz not found.'], [401, 'Unauthorized'], [403, 'You do not have permission to host this quiz.'],
     [503, 'Quiz data is temporarily unavailable.'], [500, 'Supabase auth verification is not configured'],
     [422, 'Nickname is required.'], [422, 'quiz_id is required'],
@@ -84,11 +86,13 @@ test('create distinguishes uncertain replies from definite refusals before savin
     reply = Response.json({error:message}, {status});
     await assert.rejects(launch(), { message });
   }
+  reply = Response.json({error:'missing_config'}, {status:503});
+  await assert.rejects(launch(), {message:'Quiz data is temporarily unavailable.'});
   reply = Response.json({...partial,host_player:{player_id:'one',player_token:'fixture'}}, {status:201});
   let current = true;
   const pending = launch(() => current);
   current = false;
   await assert.rejects(pending, /Host account changed/);
-  assert.equal(attempts, replies.length + refusals.length + 2);
+  assert.equal(attempts, replies.length + refusals.length + 3);
   assert.deepEqual(writes, []);
 });
