@@ -1,4 +1,5 @@
 import { createPhoenixSession } from "@/lib/game-engine/client";
+import { gameCommandError, gameErrorReason } from "@/lib/game/command-errors";
 import { writeHostSession } from "@/lib/host-session";
 import { writePlayerSession } from "@/lib/player-session";
 
@@ -17,20 +18,35 @@ export async function launchHostedSession({
   playAsHost,
   isCurrent,
 }: LaunchHostedSessionArgs) {
-  const response = await createPhoenixSession(payload, authToken);
+  const response = await createPhoenixSession(payload, authToken).catch((error: unknown) => {
+    // Phoenix can fail to read back the room after starting it. Older create
+    // replies carry an error string only; keep explicit quiz/auth errors intact.
+    if (error instanceof Error && !gameErrorReason(error) &&
+        (error.message === "unavailable" || error.message === "timeout")) {
+      throw gameCommandError({ reason: error.message });
+    }
+    if (gameErrorReason(error) === "not_found" && error instanceof Error && error.message === "Session not found.") {
+      throw gameCommandError({ reason: "unavailable" });
+    }
+    throw error;
+  });
   if (!isCurrent()) throw new Error("Host account changed.");
-  const pin = response.session?.pin;
+  const pin = response?.session?.pin;
+  const hostToken = response?.host_token;
+  const player = response?.host_player;
 
-  if (!response.host_token || !pin) throw new Error("Could not start game session.");
-  if (playAsHost && (!response.host_player?.player_id || !response.host_player.player_token)) {
-    throw new Error("Could not add you as a player. Please try again.");
+  if (typeof pin !== "string" || !/^[A-Za-z0-9]{6}$/.test(pin) ||
+      typeof hostToken !== "string" || !hostToken.trim() ||
+      (playAsHost && (typeof player?.player_id !== "string" || !player.player_id.trim() ||
+        typeof player.player_token !== "string" || !player.player_token.trim()))) {
+    throw gameCommandError({ reason: "unavailable" });
   }
 
-  writeHostSession(pin, { hostId, hostToken: response.host_token });
-  if (response.host_player?.player_id && response.host_player.player_token) {
+  writeHostSession(pin, { hostId, hostToken });
+  if (playAsHost && player?.player_id && player.player_token) {
     writePlayerSession(pin, {
-      playerId: response.host_player.player_id,
-      playerToken: response.host_player.player_token,
+      playerId: player.player_id,
+      playerToken: player.player_token,
     });
   }
 

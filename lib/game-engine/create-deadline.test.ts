@@ -35,3 +35,46 @@ test('a cold lobby gets one bounded create attempt while room reads keep their n
   await stalled;
   assert.equal(requests.length, 3, 'must not replay a create');
 });
+
+test('create distinguishes uncertain replies from definite refusals before saving credentials', async () => {
+  const bundle = buildSync({
+    entryPoints: ['lib/game-engine/host-launch.ts'], bundle: true, write: false, platform: 'browser',
+    format: 'iife', globalName: 'host', define: {
+      'process.env.NEXT_PUBLIC_GAME_ENGINE': '"phoenix"',
+      'process.env.NEXT_PUBLIC_GAME_SERVICE_URL': '"https://fixture.invalid"',
+    },
+  });
+  const writes: string[] = [];
+  const storage = { setItem: (key: string) => writes.push(key) };
+  let reply: Response;
+  let attempts = 0;
+  const host: typeof import('./host-launch') = runInNewContext(bundle.outputFiles[0].text + '\nhost', {
+    AbortController, Headers, setTimeout, clearTimeout, window: { localStorage: storage, sessionStorage: storage },
+    localStorage: storage, sessionStorage: storage, fetch: async () => { attempts++; return reply; },
+  });
+  const launch = (isCurrent = () => true) => host.launchHostedSession({
+    payload: {quiz_id:'owned'}, authToken:'fixture', hostId:'alice', playAsHost:true, isCurrent,
+  });
+  const partial = { session:{pin:'001234'}, host_token:'fixture' };
+  const replies = [
+    Response.json({error:'unavailable'}, {status:422}), Response.json({error:'timeout'}, {status:422}),
+    Response.json({error:'Session not found.'}, {status:422}),
+    Response.json(null, {status:201}), Response.json({}, {status:201}), Response.json(partial, {status:201}),
+    Response.json({...partial,host_player:{player_id:'one'}}, {status:201}),
+    Response.json({...partial,host_player:{player_id:'one',player_token:' '}}, {status:201}),
+  ];
+  for (reply of replies) {
+    await assert.rejects(launch(), (error: {reason?: string}) => ['unavailable','timeout'].includes(error.reason ?? ''));
+  }
+  reply = Response.json({error:'Quiz not found.'}, {status:404});
+  await assert.rejects(launch(), /Quiz not found/);
+  reply = Response.json({error:'Unauthorized'}, {status:401});
+  await assert.rejects(launch(), /Unauthorized/);
+  reply = Response.json({...partial,host_player:{player_id:'one',player_token:'fixture'}}, {status:201});
+  let current = true;
+  const pending = launch(() => current);
+  current = false;
+  await assert.rejects(pending, /Host account changed/);
+  assert.equal(attempts, replies.length + 3);
+  assert.deepEqual(writes, []);
+});
