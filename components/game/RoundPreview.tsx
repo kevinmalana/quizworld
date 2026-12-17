@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { nextRoundPhase, ROUND_PHASES, type RoundPhaseId } from "@/lib/home/round-phases";
+import { AnswerShape } from "@/components/game/AnswerShape";
 
 /*
  * An example round that plays itself: players gather, a question runs on a
@@ -27,17 +28,6 @@ const LEADERS = [
 ] as const;
 
 const PHASE_MS = 4600;
-
-export function AnswerShape({ shape }: { shape: string }) {
-  return (
-    <svg viewBox="0 0 24 24" aria-hidden="true" className="answer-shape">
-      {shape === "triangle" && <path d="M12 3 22 20H2Z" />}
-      {shape === "diamond" && <path d="M12 2 22 12 12 22 2 12Z" />}
-      {shape === "circle" && <circle cx="12" cy="12" r="9.5" />}
-      {shape === "square" && <rect x="3" y="3" width="18" height="18" rx="2.5" />}
-    </svg>
-  );
-}
 
 export function RoundPreview() {
   const [phase, setPhase] = useState<RoundPhaseId>("join");

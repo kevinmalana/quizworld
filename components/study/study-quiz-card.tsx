@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { CATEGORY_EMOJIS } from "@/lib/shared";
+import { SubjectIcon } from "@/components/shared/subject-icon";
 
 export type StudyQuizCardQuiz = {
   id: string;
@@ -17,9 +17,7 @@ export type StudyQuizProgress = {
 
 function StudyQuizIcon({ quiz }: { quiz: StudyQuizCardQuiz }) {
   return (
-    <div className="study-quiz-icon" style={{ background: `${quiz.color ?? "var(--accent)"}15` }}>
-      {quiz.emoji || CATEGORY_EMOJIS[quiz.category] || "📝"}
-    </div>
+    <SubjectIcon category={quiz.category} className="study-quiz-icon" />
   );
 }
 

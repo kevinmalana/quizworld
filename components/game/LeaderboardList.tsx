@@ -19,9 +19,9 @@ export function LeaderboardList({
       <h3 className="game-leaderboard-title">Leaderboard</h3>
       <div className="game-leaderboard-list">
         {leaderboard.map((player, index) => (
-          <div key={player.id} className="game-leaderboard-row">
+          <div key={player.id} className={`game-leaderboard-row${index < 3 ? ` is-top is-rank-${index + 1}` : ""}`} style={{ "--row-i": index } as React.CSSProperties}>
             <span className="game-leaderboard-name">
-              {index + 1}. {player.avatar || "🎮"} {player.nickname}
+              <span className="game-leaderboard-rank">{index + 1}<span className="sr-only">.</span></span> {player.avatar || "🎮"} {player.nickname}
               {(playerStreaks[player.id] ?? 0) >= 2 && (
                 <span className="game-leaderboard-streak">🔥{playerStreaks[player.id]}</span>
               )}

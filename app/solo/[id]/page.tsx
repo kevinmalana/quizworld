@@ -6,7 +6,11 @@
 
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useParams, useRouter } from "next/navigation";
+import Link from "next/link";
 import { supabase } from "@/lib/supabase/client";
+import { AnswerShape, answerShapeFor } from "@/components/game/AnswerShape";
+import { CountdownRing } from "@/components/game/CountdownRing";
+import { bestStreak, currentStreak } from "@/lib/game/countdown";
 
 interface Answer {
   id: string;
@@ -32,6 +36,7 @@ interface Quiz {
 }
 
 type Phase = "loading" | "ready" | "playing" | "reveal" | "done";
+type Result = { correct: number; total: number; points: number };
 
 export default function SoloPlayPage() {
   const params = useParams<{ id: string }>();
@@ -45,10 +50,11 @@ export default function SoloPlayPage() {
   const [picked, setPicked] = useState<string | null>(null);
   const [correctId, setCorrectId] = useState<string | null>(null);
   const [timeLeft, setTimeLeft] = useState(20);
-  const [results, setResults] = useState<{ correct: number; total: number; points: number }[]>([]);
+  const [results, setResults] = useState<Result[]>([]);
   const [error, setError] = useState("");
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const answeredRef = useRef(false);
+  const nextRef = useRef<HTMLButtonElement>(null);
 
   // Fetch quiz data
   useEffect(() => {
@@ -74,16 +80,14 @@ export default function SoloPlayPage() {
 
   // Timer
   const startTimer = useCallback((seconds: number) => {
+    if (timerRef.current) clearInterval(timerRef.current);
     answeredRef.current = false;
     setTimeLeft(seconds);
     timerRef.current = setInterval(() => {
       setTimeLeft((prev) => {
         if (prev <= 1) {
           clearInterval(timerRef.current!);
-          if (!answeredRef.current) {
-            answeredRef.current = true;
-            setPicked(null as any); // trigger reveal
-          }
+          answeredRef.current = true;
           return 0;
         }
         return prev - 1;
@@ -102,12 +106,13 @@ export default function SoloPlayPage() {
     setScore(0);
     setResults([]);
     setPicked(null);
-    startTimer(question?.time_limit || 20);
+    setCorrectId(null);
+    startTimer(quiz?.questions[0]?.time_limit || 20);
   };
 
   // Answer picked
-  const handlePick = (answerId: string) => {
-    if (!question || picked !== null) return;
+  const handlePick = useCallback((answerId: string) => {
+    if (!question || picked !== null || answeredRef.current) return;
     if (timerRef.current) clearInterval(timerRef.current);
     answeredRef.current = true;
 
@@ -121,7 +126,7 @@ export default function SoloPlayPage() {
     setResults((r) => [...r, { correct: isCorrect ? 1 : 0, total: 1, points: pts }]);
 
     setPhase("reveal");
-  };
+  }, [question, picked]);
 
   // Time ran out
   useEffect(() => {
@@ -134,7 +139,7 @@ export default function SoloPlayPage() {
   }, [timeLeft, phase, picked, question]);
 
   // Next question / finish
-  const handleNext = () => {
+  const handleNext = useCallback(() => {
     if (qIndex + 1 >= (quiz?.questions.length || 0)) {
       setPhase("done");
       // Increment play count
@@ -147,14 +152,30 @@ export default function SoloPlayPage() {
     setPhase("playing");
     const nextQ = quiz?.questions[qIndex + 1];
     startTimer(nextQ?.time_limit || 20);
-  };
+  }, [qIndex, quiz, startTimer]);
+
+  // Keyboard: 1–4 pick an answer; Enter moves on after the reveal.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.metaKey || event.ctrlKey || event.altKey) return;
+      if (phase === "playing" && question && /^[1-9]$/.test(event.key)) {
+        const answer = question.answers[Number(event.key) - 1];
+        if (answer) { event.preventDefault(); handlePick(answer.id); }
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [phase, question, handlePick]);
+
+  // Move focus to "Next" after a reveal so keyboard users can continue.
+  useEffect(() => { if (phase === "reveal") nextRef.current?.focus({ preventScroll: true }); }, [phase]);
 
   // Loading
   if (phase === "loading") {
     return (
-      <div className="container" style={{ textAlign: "center", padding: "4rem 0" }}>
+      <div className="solo-stage solo-stage--center play-focus" aria-busy="true">
         <div className="spinner" />
-        <p style={{ marginTop: "1rem", color: "var(--text-muted)" }}>Loading quiz...</p>
+        <p className="solo-muted">Loading quiz…</p>
       </div>
     );
   }
@@ -162,170 +183,145 @@ export default function SoloPlayPage() {
   // Error / not found
   if (error) {
     return (
-      <div className="container" style={{ textAlign: "center", padding: "4rem 0" }}>
-        <p style={{ fontSize: "1.25rem", marginBottom: "1rem" }}>Quiz not found</p>
-        <button className="btn btn-secondary" onClick={() => router.push("/explore")}>
-          ← Back to Explore
-        </button>
+      <div className="solo-stage solo-stage--center play-focus">
+        <h1 className="solo-title">Quiz not found</h1>
+        <p className="solo-muted">It may be private or no longer available.</p>
+        <button className="btn btn-primary" onClick={() => router.push("/explore")}>Back to Explore</button>
       </div>
     );
   }
 
   if (!quiz || quiz.questions.length === 0) {
     return (
-      <div className="container" style={{ textAlign: "center", padding: "4rem 0" }}>
-        <p style={{ fontSize: "1.25rem" }}>This quiz has no questions yet.</p>
-        <button className="btn btn-secondary" onClick={() => router.push("/explore")} style={{ marginTop: "1rem" }}>
-          ← Back to Explore
-        </button>
+      <div className="solo-stage solo-stage--center play-focus">
+        <h1 className="solo-title">{quiz?.title || "Empty quiz"}</h1>
+        <p className="solo-muted">This quiz has no questions yet.</p>
+        <button className="btn btn-primary" onClick={() => router.push("/explore")}>Back to Explore</button>
       </div>
     );
   }
 
   const totalCorrect = results.filter((r) => r.correct).length;
   const totalQ = quiz.questions.length;
+  const streak = currentStreak(results);
+  const lastResult = results[results.length - 1];
+  const timeLimit = question?.time_limit || 20;
+  const accuracy = totalQ > 0 ? Math.round((totalCorrect / totalQ) * 100) : 0;
+  const approxMinutes = Math.max(1, Math.round(quiz.questions.reduce((sum, q) => sum + (q.time_limit || 20), 0) / 60));
+
+  const progress = (
+    <ol className="solo-steps" aria-label={`Question ${qIndex + 1} of ${totalQ}`}>
+      {quiz.questions.map((q, i) => {
+        const r = results[i];
+        const state = r ? (r.correct ? "is-right" : "is-wrong") : i === qIndex && phase !== "done" ? "is-current" : "";
+        return <li key={q.id} className={state} />;
+      })}
+    </ol>
+  );
 
   return (
-    <div className="container" style={{ maxWidth: 640, margin: "0 auto", padding: "2rem 1rem" }}>
+    <div className="solo-stage play-focus">
       {/* Ready screen */}
       {phase === "ready" && (
-        <div className="card" style={{ textAlign: "center", padding: "2rem" }}>
-          <div style={{ fontSize: "3rem", marginBottom: "1rem" }}>{quiz.emoji || "🧠"}</div>
-          <h1 style={{ fontSize: "1.5rem", marginBottom: "0.5rem" }}>{quiz.title}</h1>
-          <p className="text-muted">
-            {quiz.category} · {totalQ} questions
-          </p>
-          <button className="btn btn-primary" onClick={handleStart} style={{ marginTop: "1.5rem", fontSize: "1.1rem", padding: "0.75rem 2rem" }}>
-            ▶ Start Quiz
-          </button>
-          <br />
-          <button className="btn btn-ghost" onClick={() => router.back()} style={{ marginTop: "0.75rem" }}>
-            ← Back
-          </button>
-        </div>
+        <section className="solo-card solo-ready">
+          <div className="solo-ready-emoji" aria-hidden="true">{quiz.emoji || "🧠"}</div>
+          <p className="solo-kicker">Solo practice</p>
+          <h1 className="solo-title">{quiz.title}</h1>
+          <ul className="solo-chips">
+            <li>{totalQ} questions</li>
+            <li>About {approxMinutes} min</li>
+            {quiz.category && <li>{quiz.category}</li>}
+          </ul>
+          <p className="solo-muted">Beat the clock on each question. Answer streaks are tracked. Tip: press 1–4 to answer.</p>
+          <button className="btn btn-primary solo-start" onClick={handleStart}>Start Quiz</button>
+          <button className="btn btn-ghost solo-back" onClick={() => router.back()}>Back</button>
+        </section>
       )}
 
-      {/* Playing phase */}
-      {phase === "playing" && question && (
-        <>
-          {/* Progress */}
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "1rem", fontSize: "0.875rem", color: "var(--text-muted)" }}>
-            <span>Question {qIndex + 1} / {totalQ}</span>
-            <span>Score: {score.toLocaleString()}</span>
-          </div>
-          <div className="progress-bar" style={{ height: 4, marginBottom: "1.5rem" }}>
-            <div className="progress-bar-fill" style={{ width: `${((qIndex + 1) / totalQ) * 100}%` }} />
+      {/* Playing + reveal share one layout so nothing jumps between them */}
+      {(phase === "playing" || phase === "reveal") && question && (
+        <section className="solo-play" data-phase={phase}>
+          <header className="solo-top">
+            <span className="solo-qcount">Q{qIndex + 1}<span> / {totalQ}</span></span>
+            {progress}
+            <span className="solo-score" aria-label={`Score ${score.toLocaleString()}`}>{score.toLocaleString()}</span>
+          </header>
+
+          <div key={question.id} className="solo-question">
+            {phase === "playing"
+              ? <CountdownRing timeLeft={timeLeft} total={timeLimit} className="solo-ring" />
+              : <span className={`solo-verdict-badge ${picked && picked === correctId ? "is-right" : "is-wrong"}`} aria-hidden="true">
+                  {picked && picked === correctId ? "✓" : picked ? "✕" : "⏱"}
+                </span>}
+            <h2 className="solo-question-text">{question.text}</h2>
           </div>
 
-          {/* Timer */}
-          <div style={{ textAlign: "center", marginBottom: "1rem" }}>
-            <span style={{
-              fontSize: "1.5rem", fontWeight: 700,
-              color: timeLeft <= 5 ? "var(--danger, #ef4444)" : "var(--text)",
-              transition: "color 0.3s",
-            }}>
-              {timeLeft}s
-            </span>
+          {phase === "reveal" && (
+            <p className={`solo-verdict ${lastResult?.correct ? "is-right" : "is-wrong"}`} role="status">
+              {lastResult?.correct
+                ? <>Correct! <strong>+{lastResult.points.toLocaleString()}</strong>{streak >= 2 && <span className="solo-streak">🔥 {streak} in a row</span>}</>
+                : picked ? "Not quite. The right answer is highlighted." : "Time’s up. Here’s the answer."}
+            </p>
+          )}
+
+          <div className={`solo-answers${question.answers.length > 4 ? " is-many" : ""}`}>
+            {question.answers.map((a, i) => {
+              const isCorrect = phase === "reveal" && a.id === correctId;
+              const wasPicked = a.id === picked;
+              const state = phase !== "reveal" ? "" : isCorrect ? " is-correct" : wasPicked ? " is-wrong" : " is-dim";
+              return (
+                <button
+                  key={a.id}
+                  className={`solo-answer solo-answer-${i % 4}${state}`}
+                  onClick={() => handlePick(a.id)}
+                  disabled={phase !== "playing" || timeLeft === 0}
+                  aria-pressed={wasPicked}
+                  aria-keyshortcuts={i < 9 ? String(i + 1) : undefined}
+                >
+                  <span className="solo-answer-shape"><AnswerShape shape={answerShapeFor(i)} /></span>
+                  <span className="solo-answer-text">{a.text}</span>
+                  {isCorrect && <span className="solo-answer-mark" aria-label="Correct answer">✓</span>}
+                  {phase === "reveal" && wasPicked && !isCorrect && <span className="solo-answer-mark" aria-label="Your answer">✕</span>}
+                </button>
+              );
+            })}
           </div>
 
-          {/* Question */}
-          <div className="card" style={{ marginBottom: "1rem", padding: "1.5rem" }}>
-            <h2 style={{ fontSize: "1.2rem", lineHeight: 1.5 }}>{question.text}</h2>
-          </div>
-
-          {/* Answers */}
-          <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
-            {question.answers.map((a) => (
-              <button
-                key={a.id}
-                className="btn btn-secondary"
-                onClick={() => handlePick(a.id)}
-                disabled={picked !== null || timeLeft === 0}
-                style={{ textAlign: "left", padding: "0.875rem 1rem", fontSize: "1rem" }}
-              >
-                {a.text}
+          {phase === "reveal" && (
+            <div className="solo-next">
+              <button ref={nextRef} className="btn btn-primary solo-next-btn" onClick={handleNext}>
+                {qIndex + 1 >= totalQ ? "See Results" : "Next question"}
               </button>
-            ))}
-          </div>
-        </>
-      )}
-
-      {/* Reveal phase */}
-      {phase === "reveal" && question && (
-        <>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "1rem", fontSize: "0.875rem", color: "var(--text-muted)" }}>
-            <span>Question {qIndex + 1} / {totalQ}</span>
-            <span>Score: {score.toLocaleString()}</span>
-          </div>
-
-          <div className="card" style={{ padding: "1.5rem", textAlign: "center", marginBottom: "1rem" }}>
-            <div style={{ fontSize: "2.5rem", marginBottom: "0.5rem" }}>
-              {picked === correctId ? "✅" : "❌"}
             </div>
-            <h2 style={{ fontSize: "1.1rem", marginBottom: "1rem" }}>{question.text}</h2>
-            <div style={{ display: "flex", flexDirection: "column", gap: "0.4rem" }}>
-              {question.answers.map((a) => {
-                const isCorrect = a.id === correctId;
-                const wasPicked = a.id === picked;
-                return (
-                  <div
-                    key={a.id}
-                    style={{
-                      padding: "0.5rem 0.75rem",
-                      borderRadius: "0.5rem",
-                      background: isCorrect ? "var(--success-bg, #dcfce7)" : wasPicked && !isCorrect ? "var(--danger-bg, #fee2e2)" : "var(--surface)",
-                      border: `1px solid ${isCorrect ? "var(--success, #22c55e)" : wasPicked && !isCorrect ? "var(--danger, #ef4444)" : "var(--line)"}`,
-                      textAlign: "left",
-                    }}
-                  >
-                    {a.text} {isCorrect && " ✓"}
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-
-          <div style={{ textAlign: "center" }}>
-            <button className="btn btn-primary" onClick={handleNext} style={{ padding: "0.75rem 2rem" }}>
-              {qIndex + 1 >= totalQ ? "🏆 See Results" : "Next →"}
-            </button>
-          </div>
-        </>
+          )}
+        </section>
       )}
 
       {/* Done screen */}
       {phase === "done" && (
-        <div className="card" style={{ textAlign: "center", padding: "2rem" }}>
-          <div style={{ fontSize: "3rem", marginBottom: "0.5rem" }}>
-            {totalCorrect === totalQ ? "🎉" : totalCorrect > totalQ / 2 ? "👏" : "💪"}
+        <section className="solo-card solo-done">
+          <p className="solo-kicker">{quiz.title}</p>
+          <h1 className="solo-title">{totalCorrect === totalQ ? "Perfect round!" : accuracy >= 50 ? "Nice work!" : "Good practice!"}</h1>
+          <div className="solo-accuracy" style={{ "--pct": accuracy } as React.CSSProperties} role="img" aria-label={`Accuracy ${accuracy}%`}>
+            <svg viewBox="0 0 120 120" aria-hidden="true">
+              <circle cx="60" cy="60" r="52" className="solo-accuracy-track" />
+              <circle cx="60" cy="60" r="52" className="solo-accuracy-fill" pathLength={100} />
+            </svg>
+            <span><strong>{totalCorrect}</strong>/{totalQ}<small>correct</small></span>
           </div>
-          <h1 style={{ fontSize: "1.5rem", marginBottom: "0.5rem" }}>Quiz Complete!</h1>
-          <div style={{ fontSize: "2rem", fontWeight: 700, marginBottom: "0.5rem" }}>
-            {totalCorrect} / {totalQ}
+          <dl className="solo-stats">
+            <div><dt>Score</dt><dd>{score.toLocaleString()}</dd></div>
+            <div><dt>Accuracy</dt><dd>{accuracy}%</dd></div>
+            <div><dt>Best streak</dt><dd>{bestStreak(results)}</dd></div>
+          </dl>
+          {progress}
+          <div className="solo-done-actions">
+            <button className="btn btn-primary" onClick={handleStart}>Play Again</button>
+            <Link prefetch={false} className="btn btn-secondary" href={`/quiz/${quiz.slug || quiz.id}`}>Quiz Info</Link>
+            <Link prefetch={false} className="btn btn-secondary" href="/explore">More Quizzes</Link>
           </div>
-          <p className="text-muted" style={{ marginBottom: "0.5rem" }}>
-            Score: {score.toLocaleString()} points
-          </p>
-          <p className="text-muted" style={{ marginBottom: "1.5rem" }}>
-            Accuracy: {totalQ > 0 ? Math.round((totalCorrect / totalQ) * 100) : 0}%
-          </p>
-
-          <div style={{ display: "flex", gap: "0.75rem", justifyContent: "center", flexWrap: "wrap" }}>
-            <button className="btn btn-primary" onClick={handleStart}>
-              🔄 Play Again
-            </button>
-            <button className="btn btn-secondary" onClick={() => router.push(`/quiz/${quiz.slug || quiz.id}`)}>
-              📋 Quiz Info
-            </button>
-            <button className="btn btn-secondary" onClick={() => router.push("/explore")}>
-              🔍 More Quizzes
-            </button>
-          </div>
-        </div>
+        </section>
       )}
-
-      {/* Bottom padding */}
-      <div style={{ height: "2rem" }} />
     </div>
   );
 }

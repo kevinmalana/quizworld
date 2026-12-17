@@ -76,6 +76,7 @@ import {
 
 import { buildGameInsightsData } from "@/lib/game/game-insights-data";
 import { scorePopPoints } from "@/lib/game/score-pop";
+import { CountdownRing } from "@/components/game/CountdownRing";
 
 export default function GamePage() {
   const params = useParams();
@@ -708,7 +709,7 @@ export default function GamePage() {
 
   if (gameStatus === "active" && currentQuestion) {
     return (
-      <div className="container game-container">
+      <div className="container game-container play-focus">
         {/* Answer feedback flash overlay */}
         {answerFeedback && (
           <div className={`game-feedback-overlay ${answerFeedback === "correct" ? "is-correct" : answerFeedback === "wrong" ? "is-wrong" : "is-pending"}`}>
@@ -722,7 +723,7 @@ export default function GamePage() {
 
         <GameNotice notice={notice} />
         {reconciliationControl}
-        <GameProgressBar currentIndex={currentIndex} totalQuestions={totalQuestions} />
+        <GameProgressBar currentIndex={currentIndex} totalQuestions={totalQuestions} compact />
 
         <div key={questionKey} className="card game-question-card game-question-card--active game-question-enter">
           <div className="game-question-header">
@@ -730,9 +731,7 @@ export default function GamePage() {
               {currentQuestionIndexLabel(session)}
             </span>
             {!isEliminated && (
-              <span className={timeLeft <= 5 ? "game-timer is-critical" : "game-timer is-normal"}>
-                {timeLeft}s
-              </span>
+              <CountdownRing timeLeft={timeLeft} total={currentQuestion.time_limit ?? 20} className={timeLeft <= 5 ? "game-timer is-critical" : "game-timer is-normal"} />
             )}
           </div>
           <h2 className="font-display game-question-title">
@@ -805,7 +804,7 @@ export default function GamePage() {
 
   if (gameStatus === "reveal" && currentQuestion) {
     return (
-      <div className="container game-container">
+      <div className="container game-container play-focus">
         <GameNotice notice={notice} />
         {reconciliationControl}
         <GameProgressBar currentIndex={currentIndex} totalQuestions={totalQuestions} compact />
