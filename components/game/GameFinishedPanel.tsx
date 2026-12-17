@@ -131,7 +131,7 @@ export function GameFinishedPanel({
         {ownResult && <section className="game-personal-result" aria-label="Your result">
           <div><p className="eyebrow">Your result</p><strong>{ownResult.avatar} {ownResult.nickname}</strong></div>
           <div><strong>{typeof ownResult.score === 'number' ? ownResult.score.toLocaleString() : '—'}</strong><span> points</span>
-            <small>{formatAccuracy(playerCorrectCounts[ownResult.id], totalQuestions)}</small></div>
+            <small>{formatAccuracy(playerCorrectCounts[ownResult.id], totalQuestions).replace(/ · $/, "")}</small></div>
         </section>}
 
         {/* Classic + Survival: individual podium */}
