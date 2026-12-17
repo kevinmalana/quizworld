@@ -11,3 +11,9 @@ test('core text and signal pairs meet normal-text contrast',()=>{
 test('meaningful control borders contrast against both light surfaces',()=>{
  for(const bg of ['--bg','--surface'])assert.ok(contrast(token('--line-strong'),token(bg))>=3,`control border / ${bg}`);
 });
+
+test('next-gen answer tiles keep their label text readable',()=>{
+ for(const tile of ['--play-red','--play-blue','--play-green'])assert.ok(contrast('#ffffff',token(tile))>=4.5,`white on ${tile}`);
+ assert.ok(contrast(token('--ink'),token('--play-amber'))>=4.5,'ink on --play-amber');
+ assert.ok(contrast(token('--ink'),token('--signal'))>=4.5,'ink on signal PIN button');
+});
