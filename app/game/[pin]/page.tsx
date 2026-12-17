@@ -75,6 +75,7 @@ import {
 } from "@/lib/game/game-analytics";
 
 import { buildGameInsightsData } from "@/lib/game/game-insights-data";
+import { scorePopPoints } from "@/lib/game/score-pop";
 
 export default function GamePage() {
   const params = useParams();
@@ -334,13 +335,9 @@ export default function GamePage() {
       // Show correct/wrong flash NOW that Phoenix has confirmed the answer
       setAnswerFeedback(correct ? "correct" : "wrong");
       window.setTimeout(() => setAnswerFeedback(null), 1200);
-      // Score pop on correct
-      if (correct) {
-        const tl = typeof ownAnswer.response_time_ms === "number"
-          ? Math.max(0, ((currentQuestion?.time_limit ?? 20) * 1000 - ownAnswer.response_time_ms) / 1000)
-          : 0;
-        const timeFraction = Math.min(1, tl / Math.max(currentQuestion?.time_limit ?? 20, 1));
-        const pts = Math.round(500 + timeFraction * 500);
+      // Score pop on correct: echo the server's award, never a client estimate.
+      const pts = scorePopPoints(ownAnswer);
+      if (pts !== null) {
         setScorePop(pts);
         window.setTimeout(() => setScorePop(null), 1500);
       }
@@ -720,7 +717,7 @@ export default function GamePage() {
         )}
         {/* Score pop */}
         {scorePop !== null && (
-          <div className="game-score-pop">+{scorePop} pts</div>
+          <div className="game-score-pop">+{scorePop.toLocaleString()} pts</div>
         )}
 
         <GameNotice notice={notice} />

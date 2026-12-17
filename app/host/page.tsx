@@ -52,14 +52,8 @@ const GAME_MODES: GameMode[] = [
     desc: "Players are auto-split into balanced teams. Teams compete collectively. Great for classrooms.",
     available: true,
   },
-  {
-    id: "practice",
-    label: "Practice Mode",
-    icon: "📖",
-    desc: "No time pressure. Players answer at their own pace. Great for learning.",
-    available: false,
-    badge: "Coming Soon",
-  },
+  // Unshipped modes stay out of the picker: a disabled "Coming Soon" card
+  // reads as a broken button. Self-paced practice lives in Solo and Study.
 ];
 
 // ─── Types ────────────────────────────────────────────────────────────────────

@@ -20,6 +20,8 @@ export default function ReportPage() {
   const [resultKey, setResultKey] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [retryable, setRetryable] = useState(false);
+  const [attempt, setAttempt] = useState(0);
 
 
   useEffect(() => {
@@ -31,6 +33,7 @@ export default function ReportPage() {
       setResult(null);
       setResultKey(null);
       setError(null);
+      setRetryable(false);
       setLoading(true);
     }
     if (authLoading) return;
@@ -43,7 +46,20 @@ export default function ReportPage() {
       // game_results RLS now requires auth.uid() = host_id, so the browser
       // can no longer read results directly. The server endpoint uses the
       // service-role client for the lookup and re-checks ownership.
-      const res = await fetch(`/api/reports/${encodeURIComponent(pin)}`);
+      let res: Response;
+      let body: { result?: unknown } | null = null;
+      try {
+        res = await fetch(`/api/reports/${encodeURIComponent(pin)}`);
+        if (res.ok) body = await res.json();
+      } catch {
+        // Offline, aborted, or a non-JSON 5xx page: never leave the spinner up.
+        if (!current()) return;
+        setError("We couldn't reach QuizWorld to load this report. Check your connection and try again.");
+        setRetryable(true);
+        setResultKey(key);
+        setLoading(false);
+        return;
+      }
       if (!current()) return;
       if (res.status === 401) {
         setError("Sign in to view this report.");
@@ -63,20 +79,19 @@ export default function ReportPage() {
         setLoading(false);
         return;
       }
-      if (!res.ok) {
+      if (!res.ok || !body?.result) {
         setError("Could not load the report. Please try again.");
+        setRetryable(true);
         setResultKey(key);
         setLoading(false);
         return;
       }
-      const { result } = await res.json();
-      if (!current()) return;
-      setResult(result as GameResult);
+      setResult(body.result as GameResult);
       setResultKey(key);
       setLoading(false);
     }
     load();
-  }, [pin, user, authLoading]);
+  }, [pin, user, authLoading, attempt]);
 
   // State from another owner/PIN is private even before the effect below runs.
   if (authLoading || loading || resultKey !== key) {
@@ -88,9 +103,18 @@ export default function ReportPage() {
       <div className="container report-status">
         <div className="card report-error-card">
           <div className="report-error-icon">📊</div>
-          <h2 className="report-error-title">Report Not Found</h2>
-          <p className="report-error-text">{error || "This game report may not have detailed data saved."}</p>
-          <Link href="/dashboard" className="btn btn-primary">Back to Dashboard</Link>
+          <h2 className="report-error-title">{retryable ? "Report Didn't Load" : "Report Not Found"}</h2>
+          <p className="report-error-text" role="alert">{error || "This game report may not have detailed data saved."}</p>
+          {retryable && (
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => { setLoading(true); setResultKey(null); setError(null); setRetryable(false); setAttempt((n) => n + 1); }}
+            >
+              Try again
+            </button>
+          )}
+          <Link href="/dashboard" className={retryable ? "btn btn-secondary" : "btn btn-primary"}>Back to Dashboard</Link>
         </div>
       </div>
     );

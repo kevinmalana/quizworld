@@ -21,7 +21,8 @@
 /* ── Social page shell ──────────────────────────────────── */
 .social-shell {
   min-height: 100vh;
-  padding: 2rem 0 4rem;
+  /* Vertical only: horizontal gutters come from .container. */
+  padding-block: 2rem 4rem;
   animation: pop-in 0.35s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
@@ -712,7 +713,7 @@
 /* Social section title — smaller gap on mobile */
 @media (max-width: 640px) {
   .social-section-title { margin: 1rem 0 0.5rem; font-size: 0.9rem; }
-  .social-shell { padding: 1.25rem 0 3rem; }
+  .social-shell { padding-block: 1.25rem 3rem; }
   .social-header h1 { font-size: 1.4rem; }
 }
 

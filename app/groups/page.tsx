@@ -1,12 +1,13 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { supabase } from "@/lib/supabase/client";
 import { useAuth } from "@/components/supabase-provider";
 import { checkAndGrantAchievements } from "@/lib/achievements";
 import { buildLoginHref } from "@/lib/auth/redirects";
 import { splitGroupsByMembership } from "@/lib/social-recovery";
+import { createSingleFlight } from "@/lib/single-flight";
 import "@/styles/social.css";
 
 const EMOJIS = ["🎯", "🧠", "🏆", "⚡", "🔥", "🎮", "🌍", "🎬", "🎵", "⚽", "🦁", "🚀", "💡", "🦋", "🐉"];
@@ -27,6 +28,8 @@ export default function GroupsPage() {
   const [joinCode, setJoinCode] = useState("");
   const [msg, setMsg] = useState("");
   const [msgType, setMsgType] = useState<"success" | "error">("success");
+  const [busy, setBusy] = useState<string | null>(null);
+  const flight = useRef(createSingleFlight());
 
   async function load() {
     setLoading(true);
@@ -42,6 +45,13 @@ export default function GroupsPage() {
       ? await supabase.from("trivia_group_members").select("group_id, role").eq("user_id", user.id)
       : { data: [] };
     const memberships = (membershipRows ?? []).map(row => ({ groupId: row.group_id, role: row.role }));
+    // A group you created is yours even if its admin row failed to save.
+    const { data: ownedRows } = user
+      ? await supabase.from("trivia_groups").select("id").eq("created_by", user.id)
+      : { data: [] };
+    for (const row of ownedRows ?? []) {
+      if (!memberships.some(membership => membership.groupId === row.id)) memberships.push({ groupId: row.id, role: "admin" });
+    }
     const membershipIds = memberships.map(membership => membership.groupId);
     const { data: membershipGroups } = membershipIds.length > 0
       ? await supabase.from("trivia_groups").select("*").in("id", membershipIds)
@@ -71,17 +81,38 @@ export default function GroupsPage() {
 
   async function handleCreate() {
     if (!user || !name.trim()) return;
-    const { data: group, error } = await supabase.from("trivia_groups").insert({ name: name.trim(), description: desc.trim() || null, emoji, is_public: isPublic, created_by: user.id }).select().single();
-    if (error || !group) { setMsg("Could not create group."); setMsgType("error"); return; }
-    await supabase.from("trivia_group_members").insert({ group_id: group.id, user_id: user.id, role: "admin" });
-    setMsg(`Group "${group.name}" created!`); setMsgType("success");
-    setShowCreate(false); setName(""); setDesc(""); setEmoji("🎯");
-    setTimeout(() => setMsg(""), 3000);
-    load();
+    await flight.current.run("create", async () => {
+      setBusy("create");
+      try {
+        const { data: group, error } = await supabase.from("trivia_groups").insert({ name: name.trim(), description: desc.trim() || null, emoji, is_public: isPublic, created_by: user.id }).select().single();
+        if (error || !group) { setMsg("Could not create group."); setMsgType("error"); return; }
+        // The creator must be the group's admin; retry once so a blip does not
+        // leave them outside their own group.
+        let { error: memberError } = await supabase.from("trivia_group_members").insert({ group_id: group.id, user_id: user.id, role: "admin" });
+        if (memberError && memberError.code !== "23505") {
+          ({ error: memberError } = await supabase.from("trivia_group_members").insert({ group_id: group.id, user_id: user.id, role: "admin" }));
+        }
+        setShowCreate(false); setName(""); setDesc(""); setEmoji("🎯");
+        if (memberError && memberError.code !== "23505") {
+          setMsg(`Group "${group.name}" was created and is under My Groups, but we couldn't add you to its member list. Check your connection and try again later.`); setMsgType("error");
+        } else {
+          setMsg(`Group "${group.name}" created!`); setMsgType("success");
+          setTimeout(() => setMsg(""), 3000);
+        }
+        load();
+      } catch {
+        setMsg("Could not create group. Check your connection and try again."); setMsgType("error");
+      } finally {
+        setBusy(null);
+      }
+    });
   }
 
   async function handleJoin(groupId?: string) {
     if (!user) return;
+    const key = `join:${groupId ?? "code"}`;
+    await flight.current.run(key, async () => {
+    setBusy(key);
     try {
       // Public discovery may join by id; private records are redeemed only by code.
       const result = groupId
@@ -96,7 +127,10 @@ export default function GroupsPage() {
       load();
     } catch {
       setMsg("Could not join group. Check your connection and try again."); setMsgType("error");
+    } finally {
+      setBusy(null);
     }
+    });
   }
 
   return (
@@ -157,7 +191,7 @@ export default function GroupsPage() {
           </div>
           <div className="social-modal-actions">
             <button className="btn btn-secondary btn-compact" onClick={() => setShowCreate(false)}>Cancel</button>
-            <button className="btn btn-primary btn-compact" onClick={handleCreate} disabled={!name.trim()}>Create</button>
+            <button className="btn btn-primary btn-compact" onClick={handleCreate} disabled={!name.trim() || busy === "create"}>{busy === "create" ? "Creating..." : "Create"}</button>
           </div>
         </div>
       )}
@@ -166,7 +200,7 @@ export default function GroupsPage() {
         <div className="card" style={{ padding: "1.25rem", marginBottom: "1.5rem" }}>
           <div className="social-add-row">
             <input className="social-add-input" value={joinCode} onChange={e => setJoinCode(e.target.value.toUpperCase())} placeholder="6-character group code" maxLength={64} />
-            <button className="btn btn-primary btn-compact" onClick={() => handleJoin()}>Join</button>
+            <button className="btn btn-primary btn-compact" onClick={() => handleJoin()} disabled={busy === "join:code"}>{busy === "join:code" ? "Joining..." : "Join"}</button>
           </div>
         </div>
       )}
@@ -214,7 +248,7 @@ export default function GroupsPage() {
                     <div className="social-card-meta"><span>👥 {g.member_count} members</span></div>
                     <div className="social-card-actions">
                       {user
-                        ? <button className="btn btn-primary btn-compact" style={{ flex: 1 }} onClick={() => handleJoin(g.id)}>Join</button>
+                        ? <button className="btn btn-primary btn-compact" style={{ flex: 1 }} onClick={() => handleJoin(g.id)} disabled={busy === `join:${g.id}`}>{busy === `join:${g.id}` ? "Joining..." : "Join"}</button>
                         : <Link href={buildLoginHref(`/groups/${g.id}`)} className="btn btn-secondary btn-compact" style={{ flex: 1, textAlign: "center" }}>Sign in to join</Link>
                       }
                     </div>
