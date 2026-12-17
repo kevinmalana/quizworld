@@ -12,6 +12,7 @@ export function Navigation() {
   const pathname = usePathname();
   const router = useRouter();
   const inGame = pathname.startsWith("/game/");
+  const inSolo = pathname.startsWith("/solo/");
   const { user, loading } = useAuth();
   const [menuOpen, setMenuOpen] = useState(false);
   const menuButton = useRef<HTMLButtonElement>(null);
@@ -61,7 +62,7 @@ export function Navigation() {
   return (
     <>
       <header
-        className={`nav-header${inGame ? " nav-header--game" : ""}`}
+        className={`nav-header${inGame || inSolo ? " nav-header--game" : ""}`}
         style={{
           boxShadow: scrolled ? "0 1px 8px rgba(15,23,42,0.06)" : "none",
           borderBottomColor: scrolled ? "var(--line)" : "transparent",
@@ -74,6 +75,7 @@ export function Navigation() {
           </Link>
 
           {inGame && <span className="nav-game-label">Live game · {pathname.split("/").at(-1)}</span>}
+          {inSolo && <span className="nav-game-label">Solo practice</span>}
           <nav className="nav-primary" aria-label="Primary navigation">
             <Link prefetch={false} href="/join" className={`nav-item ${pathname === "/join" ? "active" : ""}`}>
               <span className="nav-symbol" aria-hidden="true">🎮</span>

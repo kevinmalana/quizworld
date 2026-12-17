@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { SubjectIcon } from "@/components/shared/subject-icon";
 import { notFound, redirect } from "next/navigation";
 import { createClient } from "@/utils/supabase/server";
 import { CATEGORY_EMOJIS } from "@/lib/shared";
@@ -92,8 +93,6 @@ export default async function QuizDetailPage({ params }: PageProps) {
         .single()
     : { data: null };
 
-  const categoryEmoji =
-    quiz.emoji || CATEGORY_EMOJIS[quiz.category as string] || "📌";
   const questions: { id: string; text: string }[] = Array.isArray(quiz.questions)
     ? quiz.questions
     : [];
@@ -161,23 +160,7 @@ export default async function QuizDetailPage({ params }: PageProps) {
       {/* Header card */}
       <div className="card quiz-detail-overview">
         <div className="quiz-detail-masthead">
-          {/* Emoji */}
-          <div
-            className="explore-quiz-emoji"
-            style={{
-              background: `${(quiz.color as string) || "#7c3aed"}15`,
-              fontSize: "3rem",
-              width: 72,
-              height: 72,
-              borderRadius: "1rem",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              flexShrink: 0,
-            }}
-          >
-            {categoryEmoji}
-          </div>
+          <SubjectIcon category={quiz.category as string} size="lg" />
 
           {/* Title + meta */}
           <div className="quiz-detail-summary">
@@ -222,35 +205,29 @@ export default async function QuizDetailPage({ params }: PageProps) {
         </div>
 
         {/* Stats row */}
-        <div className="explore-quiz-meta" style={{ marginTop: "1.25rem", paddingTop: "1.25rem", borderTop: "1px solid var(--line)" }}>
-          <span className="explore-quiz-meta-item">
-            <span className="explore-quiz-meta-icon">📝</span>
-            {questions.length} question{questions.length !== 1 ? "s" : ""}
-          </span>
-          <span className="explore-quiz-meta-item">
-            <span className="explore-quiz-meta-icon">▶️</span>
-            {((quiz.plays as number) ?? 0).toLocaleString()} play{(quiz.plays as number) !== 1 ? "s" : ""}
-          </span>
-          {createdDate && (
-            <span className="explore-quiz-meta-item">
-              <span className="explore-quiz-meta-icon">📅</span>
-              {createdDate}
-            </span>
-          )}
-        </div>
+        <ul className="quiz-detail-stats" aria-label="Quiz details">
+          <li><strong>{questions.length}</strong> question{questions.length !== 1 ? "s" : ""}</li>
+          <li><strong>{((quiz.plays as number) ?? 0).toLocaleString()}</strong> play{(quiz.plays as number) !== 1 ? "s" : ""}</li>
+          {createdDate && <li>Added <strong>{createdDate}</strong></li>}
+        </ul>
 
         <p className="eyebrow quiz-detail-choose">Choose how to play</p>
-        {/* CTA buttons */}
-        <div className="explore-quiz-actions" style={{ marginTop: "1.25rem" }}>
-          <Link href={`/host?quiz=${quiz.id}`} className="btn btn-primary">
-            🎮 Host Game
+        {/* Play modes */}
+        <div className="quiz-modes">
+          <Link href={`/host?quiz=${quiz.id}`} className="quiz-mode quiz-mode--host">
+            <span className="quiz-mode-name">Host Game</span>
+            <span className="quiz-mode-desc">Everyone joins with a PIN on their own phone.</span>
           </Link>
-          <Link href={`/solo/${quiz.id}`} className="btn btn-secondary">
-            ▶️ Play Solo
+          <Link href={`/solo/${quiz.id}`} className="quiz-mode quiz-mode--solo">
+            <span className="quiz-mode-name">Play Solo</span>
+            <span className="quiz-mode-desc">Beat the clock and build a streak.</span>
           </Link>
-          <Link href={`/study/${quiz.id}`} className="btn btn-secondary">
-            📖 Study Mode
+          <Link href={`/study/${quiz.id}`} className="quiz-mode quiz-mode--study">
+            <span className="quiz-mode-name">Study Mode</span>
+            <span className="quiz-mode-desc">Flip cards at your own pace.</span>
           </Link>
+        </div>
+        <div className="quiz-detail-extra">
           <QuizToPresentationButton quizId={quiz.id as string} />
         </div>
       </div>
@@ -258,42 +235,23 @@ export default async function QuizDetailPage({ params }: PageProps) {
       {/* Question preview */}
       {previewQuestions.length > 0 && (
         <div className="quiz-detail-preview">
-          <h2 className="font-display" style={{ fontSize: "1.1rem", marginBottom: "1rem" }}>
+          <h2 className="font-display quiz-preview-title">
             Preview ({previewQuestions.length} of {questions.length} questions)
           </h2>
-          <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>
+          <ol className="quiz-preview-list">
             {previewQuestions.map((q, i) => (
-              <div
-                key={q.id}
-                style={{
-                  display: "flex",
-                  gap: "0.75rem",
-                  alignItems: "flex-start",
-                  padding: "0.75rem",
-                  background: "var(--surface)",
-                  borderRadius: "0.5rem",
-                  border: "1px solid var(--line)",
-                }}
-              >
-                <span
-                  style={{
-                    fontWeight: 700,
-                    color: "var(--accent)",
-                    minWidth: 24,
-                    fontSize: "0.875rem",
-                  }}
-                >
-                  {i + 1}.
-                </span>
-                <span style={{ fontSize: "0.9375rem" }}>{q.text}</span>
-              </div>
+              <li key={q.id}>
+                <span className="quiz-preview-num" aria-hidden="true">{i + 1}</span>
+                <span>{q.text}</span>
+              </li>
             ))}
-          </div>
-          {questions.length > 3 && (
-            <p className="text-muted" style={{ marginTop: "0.75rem", fontSize: "0.875rem" }}>
-              +{questions.length - 3} more questions — play to find out! 🤫
-            </p>
-          )}
+            {questions.length > 3 && (
+              <li className="quiz-preview-more">
+                <span className="quiz-preview-num" aria-hidden="true">+{questions.length - 3}</span>
+                <span>more questions. Play to find out!</span>
+              </li>
+            )}
+          </ol>
         </div>
       )}
 
@@ -304,7 +262,7 @@ export default async function QuizDetailPage({ params }: PageProps) {
           ← Back to Explore
         </Link>
         <Link href={`/host?quiz=${quiz.id}`} className="btn btn-primary">
-          🎮 Host Game
+          Host this quiz
         </Link>
       </div>
     </div>

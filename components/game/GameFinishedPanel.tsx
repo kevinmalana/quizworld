@@ -85,7 +85,7 @@ export function GameFinishedPanel({
   const winningTeam = teamList[0] ?? null;
 
   return (
-    <div className="container game-finished">
+    <div className="container game-finished play-focus">
       <GameNotice notice={notice} maxWidth={640} />
       <div className="card game-finished-card">
 
@@ -143,7 +143,7 @@ export function GameFinishedPanel({
               const isWinner = slotIndex === 1;
               const wasEliminated = eliminated.includes(player.id);
               return (
-                <div key={player.id} className={`game-podium-slot${wasEliminated ? " is-eliminated" : ""}`}>
+                <div key={player.id} className={`game-podium-slot is-place-${playerIndex + 1}${wasEliminated ? " is-eliminated" : ""}`}>
                   <div className="game-podium-medal">{wasEliminated ? "💨" : PODIUM_MEDALS[playerIndex]}</div>
                   <div className="game-podium-avatar">{player.avatar || "🎮"}</div>
                   <div className="game-podium-name">{player.nickname}</div>

@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { CATEGORY_EMOJIS } from "@/lib/shared";
+import { SubjectIcon, subjectFor } from "@/components/shared/subject-icon";
 import { catalogQuestionCount, type CatalogRow } from "@/lib/catalog-discovery";
 import { formatPlayCount, playCountTitle } from "@/lib/catalog-metrics";
 import type { ExploreCreator } from "@/lib/explore-creators";
@@ -44,11 +44,9 @@ export function ExploreQuizCard({ quiz, creator, onNavigate }: {
   }
 
   return (
-    <div className="card card-hover explore-quiz-card">
+    <div className={`card card-hover explore-quiz-card subject-tone-${subjectFor(quiz.category).tone}`}>
       <div className="explore-quiz-card-header">
-        <div className="explore-quiz-emoji" style={{ background: `${quiz.color || "#7c3aed"}15` }}>
-          {quiz.emoji || CATEGORY_EMOJIS[quiz.category] || "📌"}
-        </div>
+        <SubjectIcon category={quiz.category} />
         <span className="tag explore-quiz-category">{quiz.category}</span>
       </div>
 
@@ -78,11 +76,9 @@ export function ExploreQuizCard({ quiz, creator, onNavigate }: {
 
       <div className="explore-quiz-meta">
         <span className="explore-quiz-meta-item">
-          <span className="explore-quiz-meta-icon">📝</span>
-          {catalogQuestionCount(quiz)} questions
+          <strong>{catalogQuestionCount(quiz)}</strong> questions
         </span>
         <span className="explore-quiz-meta-item" title={playCountTitle(quiz.plays)}>
-          <span className="explore-quiz-meta-icon">▶️</span>
           {formatPlayCount(quiz.plays)}
         </span>
       </div>
