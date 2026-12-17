@@ -1,6 +1,8 @@
-# Assigned private quiz read access — review proposal
+# Assigned private quiz read access
 
-## Scope / root cause
+> Status (verified 2026-12-17): applied in production as hosted version `20260915185016` (source `20260915190000_assigned_private_quiz_access.sql`). The pre-fix inventory and rollout notes are historical. Do not re-run the migration; inspect exact live policies and grants before changing them. See the [applied change index](permission-repairs.md#applied-database-changes) and the VPS-only `/root/quizworld-repair-evidence/COMPLETED-RELEASE.md`. The October audit (`/root/quizworld-evidence/audit-20261028/REPORT.md`) observed the restrictive child guards live alongside the legacy permissive policies.
+
+## September 2026: pre-fix scope / root cause
 
 Based on fetched `origin/main` `c98088521d955914cff34783375a26bb15fc550f`.
 No production write, QA membership change, deployment, push or merge was performed.
@@ -14,9 +16,13 @@ Read-only metadata from Supabase project `tqmygnkwkjtkteguemya` confirms:
 - Current helpers are identity-scoped SECURITY DEFINER with empty search_path. The new policies do not add or change helpers, grants, table columns, RPCs or types.
 - The retained QA assignment is creator-assigned and its quiz remains private/archived. No restoration or rejoin was performed.
 
-The actual Study query already uses ordinary Supabase credentials with `*, questions(*, answers(*))`, exact UUID/slug and `archived_at IS NULL`. Classroom title lookup uses ordinary ID-scoped reads. Neither needs a public-filter removal or service-role bypass. Public discovery and Study SEO/redirect queries intentionally retain their public filters.
+## Current route contract
 
-## Exact additive migration
+- Study server page: uses the visitor's session and RLS for exact UUID/slug with `archived_at IS NULL`. It calls `notFound()` only on a confirmed miss and redirects UUIDs to slugs only for public quizzes. Study metadata and public discovery remain public-only.
+- Study client: reads `*, questions(*, answers(*))` by exact UUID/slug, excludes archives, and uses ordinary Supabase credentials. Classroom title lookup uses ordinary ID-scoped reads. No service-role bypass.
+- Solo: reads quiz/answers by ID through the same RLS, with no explicit archive filter; an owner can therefore still load their archived quiz. Assigned practice access does not authorize Phoenix host creation: `QuizLoader` independently permits the creator or an active public quiz.
+
+## Applied additive migration
 
 `supabase/migrations/20260915190000_assigned_private_quiz_access.sql`
 
@@ -30,15 +36,22 @@ SHA-256: `8b9ff1744b5a9a6479d036d0ccdaa28a29500ab3c587e0c14a919655f7b17457`
 
 This remains an invoker/RLS chain: answers → questions → quizzes → assignments/membership. It introduces no security-definer bypass and no recursive quiz dependency. A classroom membership is authoritative until removed; assignment due dates are not an expiration boundary in the existing product.
 
-## Tests and reproducibility
+## September 2026: local tests and reproducibility
+
+SQL and disposable browser fixtures:
 
 ```sh
 python3 supabase/tests/test_assignment_access.py
 # Deliberately fails on baseline with 0 quiz rows (and legacy child exposure):
 ASSIGNMENT_BASELINE=1 python3 supabase/tests/test_assignment_access.py
 
-# Requires a local PostgREST executable, PostgreSQL 16, node dependencies and Chromium:
+# Requires local PostgREST, PostgreSQL 16, Node dependencies and Playwright Chromium:
 POSTGREST_BIN=/path/to/postgrest python3 supabase/tests/test_assignment_browser.py
+```
+
+Whole-project checks (the unit suite also requires Phoenix Hex dependencies matching `mix.lock` and Playwright Chromium; see [development prerequisites](development.md#deterministic-gates)):
+
+```sh
 npm run quality
 npm run typecheck
 npm run test:unit
@@ -46,7 +59,7 @@ npm run test:unit
 
 The SQL harness initializes its own disposable tmpfs cluster, accepts no remote DB URL, tests exact forward bytes inside a rolled-back transaction, checks unchanged baseline policy metadata, then applies the bytes locally. All test mutations roll back. Cleanup stops/removes the cluster.
 
-Verified: **16 SQL tests**, **28 focused unit tests**, **206 full unit tests**, quality and typecheck. SQL covers parent/child access, owner and co-teacher access, stranger and other-class teacher denial, guessed-ID assignment denial, public filtering, archived public/private denial, restore, revoke, leave, write denial and exact safe-disable bytes. Child-positive tests also remove legacy permissive policies to ensure the new grant does not depend on them.
+September local receipt: **16 SQL tests**, **28 focused unit tests**, **206 full unit tests**, quality and typecheck passed. SQL covers parent/child access, owner and co-teacher access, stranger and other-class teacher denial, guessed-ID assignment denial, public filtering, archived public/private denial, restore, revoke, leave, write denial and exact safe-disable bytes. Child-positive tests also remove legacy permissive policies to ensure the new grant does not depend on them.
 
 Browser integration passed twice from fresh fixtures. It executes the real StudyPageClient and solo component, React, Supabase JS, HTTP transport, PostgREST 16.3, PostgreSQL 16 and RLS. Baseline real single-row query returns 406/PGRST116 and Study shows Quiz not found; after exact local migration, the private title/question/answer render, slug lookup and solo loading work. Real anonymous/outsider direct child reads are empty. Deleting the local membership revokes the query and Study UI on reload.
 

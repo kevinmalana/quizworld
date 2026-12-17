@@ -1,3 +1,5 @@
+> **Status (verified 2026-12-17): COMPLETED — historical record, not a backlog.** Shipped in PR #35 (`f33782d`). Follow-ups `1d72f44` and `338f678` addressed the Explore mobile content budget and test inventory; PRs #36 and #37 covered later acceptance findings and fixes. The `refactor/full-product-20261028` branch and deployment authorization below were for that release only. Do not branch from the old base, rerun the stages, or reuse that release authorization. Start new work from `origin/main` and follow `docs/release.md` for releases.
+
 # QuizWorld full staged refactor — 2026-10-28
 
 ## Goal and approved outcome

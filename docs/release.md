@@ -1,31 +1,38 @@
 # Release and rollback gates
 
-A feature branch is not a released product. Main is deployment-triggering; an independent reviewer must approve the exact integrated candidate before merge. CI, a READY provider record, HTTP reachability and real user-flow acceptance are separate signals.
+A feature branch is not a released product. Main triggers deployment. Independent approval of the exact integrated candidate is a **manual release gate**, not something a green workflow proves. CI, a READY provider record, HTTP reachability and real user-flow acceptance are separate signals.
 
 ## Before merge
 
-- Pin remote `main`, candidate SHA, backend SHA and the currently deployed frontend/backend identities. Preserve unrelated worktrees and user changes.
+- Pin remote `main`, candidate SHA, intended backend SHA and currently deployed frontend/backend identities. Record the release's actual SQL, paid-provider and production-data scope. Preserve unrelated worktrees and user changes.
 - Review the actual engine diff and run backend formatting, warnings-as-errors compile and ExUnit **before** integration. Re-run on the integrated tree.
-- Run all deterministic stages in the README and focused browser regressions against a production build. Inspect actual phone/desktop screenshots and raw measurements.
+- PR CI runs the deterministic TypeScript/browser unit, quality, build and Phoenix checks, the Playwright selection and evidence checks, and the loopback `local-fixtures` suite. Run focused candidate browser regressions against a production build too; inspect actual phone/desktop screenshots and raw measurements.
 - Complete real isolated multiplayer acceptance as described in [development.md](development.md), including composed host/player roles and public/private data boundaries. Document disabled persistence, local CSP bypass, missing production credentials and any unverified flow explicitly.
-- Independent business-aware review should cover guest entry, selected-quiz login return, real discovery labels/counts, host-only/host-playing/minimum players, submission acknowledgement vs optimistic state, poll neutrality, result privacy, reconnect and consequential actions. Do not turn a recommendation into a silent additional release scope.
-- Re-fetch upstream and re-run relevant gates if the base or candidate changes. The reviewed SHA must be the pushed/merged candidate; no unreviewed fixup after approval.
+- Record the independent reviewer's approval and exact candidate SHA, even if the review happens outside GitHub. Cover guest entry, selected-quiz login return, real discovery labels/counts, host-only/host-playing/minimum players, submission acknowledgement vs optimistic state, poll neutrality, result privacy, reconnect and consequential actions. Do not turn a recommendation into a silent additional release scope.
+- Re-fetch upstream and re-run relevant gates if the base or candidate changes. Require approval for the final pushed candidate and verify the merged tree matches it, even if the merge creates a new SHA. No unreviewed fixup after approval.
 
 ## Deployment order and controls
 
 GitHub Actions verifies code; Vercel Git integration owns the frontend deployment, and Render owns Phoenix from `services/quizworld_realtime`. Do not create a second frontend deployment path.
 
-For backend-dependent frontend work, release the reviewed backwards-compatible backend first, verify its build identity and health/capabilities, then release the frontend that consumes it. If both integrations watch main, explicitly control this with reviewed backend-only and frontend changes or provider deployment controls; do not assume service build timing supplies the order. Schema changes are a separate reviewed migration workflow, not part of a visual refactor.
+For backend-dependent frontend work, release the reviewed backwards-compatible backend first, verify its identity and capabilities, then release the frontend that consumes it. Use reviewed backend-only and frontend changes or provider controls to ensure the order; do not rely on build timing. A frontend-only change does not require a new Render deployment. Schema changes are reviewed and applied separately; CI does not apply them.
 
 Read back exact external targets after writes:
 
-1. Remote main/PR merge identity and required CI conclusions.
-2. Render deployment/build SHA, health status and expected capabilities; verify browser-origin compatibility without weakening CORS.
-3. Vercel deployment SHA, state and aliases, then actual public alias HTTP response. A protected raw preview URL is not itself an outage.
-4. Browser smoke beyond `/`: entry, real catalog/detail, guest host/login destination, invalid-room handling, navigation/320px PIN regression, and release-authorized realtime acceptance.
-5. Compare each stylesheet served by actual routes with the candidate's generated CSS bytes/hash; chunk names can change between environments. Confirm local font assets load and no CSP/JS exception appears on the public alias.
+1. **GitHub:** Record main/PR merge identity and required CI conclusions. The main-push workflow adds public `chromium` E2E against the alias, without waiting for Vercel readiness or matching its SHA. Record passes, failures and skips, including controlled flows such as opt-in reconnect; a skip is not acceptance and the run is not evidence pinned to the new deployment.
+2. **Render:** Read the provider deployment record and probe health (allow for a cold start):
 
-A local isolated game does not prove production durable results/CSV or Redis failover. Those need their own authorized checks. State exactly which tests were not run; do not describe a small local load probe as production capacity.
+   ```sh
+   curl --fail --silent --show-error --max-time 90 https://quizworld-xs0g.onrender.com/api/health
+   ```
+
+   Expect HTTP 200, `status: "ok"`, `service: "quizworld_realtime"`, `build_sha`, `redis`, and the expected `capabilities` (currently `poll_neutral_results_v1` and `private_finished_aggregates_v1`). Match `build_sha` to the intended Render deployment or latest release-branch commit affecting `services/quizworld_realtime` or `render.yaml`, not necessarily frontend HEAD. A cold response can take tens of seconds. `redis: true` only means the Redis process is registered; verify restart recovery, Supabase result durability and browser HTTP/WebSocket origin compatibility separately. Do not weaken CORS to make a check pass.
+3. **Vercel:** Confirm the production target is READY, its Git SHA is the intended release SHA, and the public aliases point to that exact deployment. Check the HTTP response from `https://www.quizworld.xyz` and the apex redirect. A protected raw preview URL is not itself an outage.
+4. **Browser receipt:** Only after alias/SHA readback, run public smoke beyond `/`: real catalog/detail, guest host/login destination, invalid-room handling, navigation and the 320px PIN. Keep smoke read-only, and record any separately authorized realtime checks. Recheck alias identity if it might have changed during the run.
+5. **Served assets:** For each tested route on the alias, capture its actual stylesheet URLs, including route-specific chunks. Fetch fresh responses, decode HTTP compression, and compare CSS bytes or hashes with the matching production build's output for that deployment. Record cache and encoding handling. If the only local output is a fixture or a build with different flags or embedded public values, do not claim parity. Confirm font assets load and check for CSP/JS errors.
+6. **Supabase (if SQL changed):** Record the exact target project and hosted migration name/version. Reconcile by name (hosted versions can differ from repo filenames); read back the live schema, RPC definitions and grants and test representative anonymous and authenticated access. For a staged lockdown, prove that Phoenix and the frontend use the compatible path and older deployments no longer rely on legacy grants before revoking them. Then verify the lockdown readback and role behavior too.
+
+A local isolated game does not prove production durable reports/CSV, Redis restart or failover. Public smoke does not establish authenticated multiplayer, full accessibility/performance acceptance or real Google collection. Keep those checks separate and mark unrun checks explicitly. Do not describe a small local load probe as production capacity.
 
 ## Optional analytics release checks
 

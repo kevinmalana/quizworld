@@ -1,18 +1,17 @@
+> **Shipped in PR #26 (`c980885`) — rationale record.**
+
 # Navigation content-fit correction
 
-Follow-up to candidate `c6bfc625ae0aa0f9d2f6bb76d41723b72e8be247` and its independent signed-in overflow blocker.
+The original review found that seven inline destinations overflowed the signed-in header at tablet widths.
 
-- Use the existing native navigation dialog below **960px**, rather than enabling seven inline destinations at 768px. At 960px the full logo, destinations and five admin controls fit without shrinking text or targets. Host remains the second menu destination, or an inline desktop link.
-- Remove obsolete tablet compression declarations: later `.nav-item` rules overrode their padding/font changes anyway.
-- Restore the intended phone account-link placement in the dialog below 640px with sufficient selector specificity. Generic `a[href]` had forced duplicate inline account links back into the header, causing text overlap at 320px. No destination is removed; Profile, Dashboard, Admin and Sign Out are explicitly tested in the dialog.
-- Keep Notifications visible on phones: it has no duplicate menu destination. No auth, routing, sign-out or game logic is changed.
+- Show primary navigation inline at **960px and above**. Below 960px, use the native navigation dialog rather than compressing labels or targets. Host remains beside Join inline and second in the compact menu.
+- Display the inline account icons at **640px and above**. Below 640px, a generic `a[href]` rule had forced duplicate account links into the header, causing overlap at 320px. The compact dialog keeps account actions available according to role: Profile, Dashboard, Admin (for admins), and Sign Out.
+- Keep Notifications visible on phones for signed-in users: the dialog does not duplicate it. The correction did not change auth, routing, sign-out or game logic.
 
 ## Regression evidence
 
-`e2e/navigation-boundaries.spec.ts` bundles the real Navigation and NotificationBell components, substituting only auth/data/router/link integration seams. Candidate production HTML supplies its real compiled CSS/fonts. These are **local role fixtures**, not authenticated browser sessions or proof of completed account actions. Every external browser origin is blocked for these fixtures.
+`e2e/navigation-boundaries.spec.ts` bundles the real Navigation and NotificationBell components with local auth, data, router and link substitutes. It uses compiled candidate CSS and fonts and blocks external browser origins. These are **local role fixtures**, not authenticated sessions or proof that account actions complete.
 
-Guest/member/admin are checked at 320/390, 639/640/641, 767/768, 959/960/961 and 1440. Assertions include full control bounds, center hit testing, text-range logo clearance, expected destinations, keyboard traversal with scrolling, native dialog opening/Escape/focus return, and early Host placement. Chromium's browser-chrome focus stop is allowed, but background header focus is not. No geometry assertion was weakened.
+The fixtures check guest, member and admin at 320/390, 639/640/641, 767/768, 959/960/961 and 1440px. Assertions cover control bounds, hit targets, logo text clearance, expected destinations, keyboard traversal, native dialog dismissal and focus return, and early Host placement. Original failing receipts captured tablet overflow, missing phone Notifications and logo text overlap.
 
-Failing-before member/admin768 receipts reproduce viewport overflow. Subsequent strict phone tests exposed missing Notifications and visual inspection exposed logo text overlap despite passing element-box checks; additional failing-before receipts cover both. Final source has only this stylesheet fix, the regression file, and this rationale.
-
-Evidence lives outside the repository at `/root/quizworld-ux-polish-evidence/navigation-fix/`; original independent receipts remain untouched. No push/deploy, production sessions, or game mutations. Candidate uses the intentionally invalid game-service URL; inherited production QA is not candidate acceptance.
+Original evidence lives outside Git at `/root/quizworld-ux-polish-evidence/navigation-fix/`. The fixture run did not push or deploy, use production sessions, or mutate games. It used an intentionally invalid game-service origin, so earlier live QA did not establish acceptance of that candidate.

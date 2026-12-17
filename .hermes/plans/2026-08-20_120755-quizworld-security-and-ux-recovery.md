@@ -1,3 +1,5 @@
+> **Status (verified 2026-12-17): COMPLETED — historical record, not a backlog.** Shipped in backend PR #5 (`809c13e`) and frontend PR #4 (`5a08479`). The proposed `20260820121000_secure_presentation_activity.sql` was not used. The shipped migrations, `20260820140000_quizworld_recovery_compatibility.sql` and `20260820150000_quizworld_recovery_lockdown.sql`, are both recorded in hosted migration history. Do not branch from the SHA below, rerun the tasks, or replay the SQL. Start new work from `origin/main` and follow `docs/release.md` for releases.
+
 # QuizWorld Security and UX Recovery Implementation Plan
 
 > **For Hermes:** Implement task-by-task with strict RED→GREEN→REFACTOR, focused commits, independent code review, preview verification, and production deployment only after all gates pass.

@@ -1,3 +1,27 @@
+> **Status (verified 2026-12-17): PARTLY DONE — historical record, not a backlog.** The main fixes landed in `777aff6` and `198d9ef`. Do not branch from those commits, rerun the tasks below, or replay the SQL. Start new work from `origin/main` and follow `docs/release.md` for releases.
+
+**Item disposition**
+
+| Item | Disposition |
+| --- | --- |
+| `fix-01` | Shipped game-data lockdown and host-gated reports; later recovery releases superseded the original policies and report lookup. |
+| `fix-02` | Shipped authentication and limits for deck import; durable quotas superseded the original limit. |
+| `fix-03` | Shipped PDF import hardening; durable quotas superseded the original limiter. |
+| `fix-04` | Shipped bounded Study loading; the Study Hall catalog and pagination have since changed. |
+| `fix-05` | Shipped the admin list cap; the admin overview API now supplies aggregate counts separately. The search and most-played tabs did not ship as specified. |
+| `fix-06` | `20260813_add_indexes.sql` exists in Git; its application to production is not established. |
+| `fix-07` | Shipped a guard against a missing correct answer crashing Phoenix reveal. |
+| `fix-08` | Shipped supervised result sync; later recovery added durable sync status and retries. |
+| `fix-09` | Shipped PIN input hardening; later releases changed PIN entry and link handling. |
+| `fix-10` | Shipped server-side Explore filtering; later catalog releases superseded the original paging implementation. |
+| `fix-11` | Shipped the CSP in `next.config.ts`. |
+| `fix-12` | Added security coverage; `e2e/security.spec.ts` still unconditionally skips three historical RLS cases. |
+| `fix-13` | Shipped the 12-hour host-session TTL and an unused age helper. The age badge and renew-on-action did not ship. |
+| `fix-14` | Shipped sign-in guidance for AI quiz generation. |
+| `fix-15` | Shipped the AI insights rate limit; the durable quota now enforces it. |
+
+**Current contracts:** The report page is `/report/[pin]`; `GET /api/reports/[pin]` returns `401` without sign-in and `403` for a different host. The PDF endpoint is `/api/present/import-pdf`. CSP lives in `next.config.ts`. The durable quota is 10 requests per minute per account for each of deck import, presentation PDF import, and AI game insights.
+
 # QuizWorld Audit Fix Plan — 2026-08-13
 
 ## Created: 2026-08-13T16:36:45.583228Z
