@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase/client";
@@ -9,6 +9,7 @@ import { useAsyncScope } from "@/lib/use-async-scope";
 import { calcLevel } from "@/components/study/study-session-panels";
 import { checkAndGrantAchievements } from "@/lib/achievements";
 import { buildLoginHref } from "@/lib/auth/redirects";
+import { createSingleFlight } from "@/lib/single-flight";
 import "@/styles/social.css";
 
 type Classroom = {
@@ -37,6 +38,9 @@ export default function ClassroomsPage() {
   const [msgType, setMsgType] = useState<"success" | "error">("success");
   const { beginRead } = useAsyncScope();
   const [creating, setCreating] = useState(false);
+  const [joining, setJoining] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const flight = useRef(createSingleFlight());
 
   async function load() {
     // Begin (and so supersede older reads) before the user check, so signing
@@ -45,17 +49,23 @@ export default function ClassroomsPage() {
     if (!user) return;
     const owner = user.id;
     setLoading(true);
-    const { data: memberships } = await supabase
+    setLoadFailed(false);
+    // A failed read must not masquerade as "No classrooms yet".
+    const fail = () => { setClassrooms([]); setClassroomsOwner(owner); setLoadFailed(true); setLoading(false); };
+    try {
+    const { data: memberships, error: membershipsError } = await supabase
       .from("classroom_members")
       .select("classroom_id, role")
       .eq("user_id", user.id);
     if (!current()) return;
+    if (membershipsError) { fail(); return; }
 
     if (!memberships || memberships.length === 0) { setClassrooms([]); setClassroomsOwner(owner); setLoading(false); return; }
 
     const ids = memberships.map(m => m.classroom_id);
-    const { data: rooms } = await supabase.from("classrooms").select("*").in("id", ids);
+    const { data: rooms, error: roomsError } = await supabase.from("classrooms").select("*").in("id", ids);
     if (!current()) return;
+    if (roomsError) { fail(); return; }
 
     // Get member counts
     const { data: counts } = await supabase
@@ -74,6 +84,9 @@ export default function ClassroomsPage() {
     })));
     setClassroomsOwner(owner);
     setLoading(false);
+    } catch {
+      if (current()) fail();
+    }
   }
 
   useEffect(() => { setClassrooms([]); load(); }, [user?.id]);
@@ -104,19 +117,25 @@ export default function ClassroomsPage() {
 
   async function handleJoin() {
     if (!user || !joinCode.trim()) return;
-    try {
-      const { data, error } = await supabase.rpc("join_classroom_by_code", { p_code: joinCode.trim().toUpperCase() });
-      if (error || !data) {
-        setMsg("Could not join classroom. Check the code and try again."); setMsgType("error"); return;
+    // A ref-backed lock: React state alone lets a fast double tap through.
+    await flight.current.run("join", async () => {
+      setJoining(true);
+      try {
+        const { data, error } = await supabase.rpc("join_classroom_by_code", { p_code: joinCode.trim().toUpperCase() });
+        if (error || !data) {
+          setMsg("Could not join classroom. Check the code and try again."); setMsgType("error"); return;
+        }
+        setMsg("Joined classroom!"); setMsgType("success");
+        setShowJoin(false); setJoinCode("");
+        setTimeout(() => setMsg(""), 3000);
+        checkAndGrantAchievements({ userId: user.id, supabase }).catch(() => {});
+        load();
+      } catch {
+        setMsg("Could not join classroom. Check your connection and try again."); setMsgType("error");
+      } finally {
+        setJoining(false);
       }
-      setMsg("Joined classroom!"); setMsgType("success");
-      setShowJoin(false); setJoinCode("");
-      setTimeout(() => setMsg(""), 3000);
-      checkAndGrantAchievements({ userId: user.id, supabase }).catch(() => {});
-      load();
-    } catch {
-      setMsg("Could not join classroom. Check your connection and try again."); setMsgType("error");
-    }
+    });
   }
 
   if (!user) return (
@@ -148,12 +167,12 @@ export default function ClassroomsPage() {
         <div className="card" style={{ padding: "1.25rem", marginBottom: "1.5rem" }}>
           <div className="social-section-title" style={{ marginTop: 0 }}>Create Classroom</div>
           <div className="social-modal-field">
-            <label className="social-modal-label">Classroom Name</label>
-            <input className="social-modal-input" value={createName} onChange={e => setCreateName(e.target.value)} placeholder="e.g. Year 10 Science" />
+            <label className="social-modal-label" htmlFor="classroom-name">Classroom Name</label>
+            <input id="classroom-name" className="social-modal-input" value={createName} onChange={e => setCreateName(e.target.value)} placeholder="e.g. Year 10 Science" />
           </div>
           <div className="social-modal-field">
-            <label className="social-modal-label">Description (optional)</label>
-            <input className="social-modal-input" value={createDesc} onChange={e => setCreateDesc(e.target.value)} placeholder="What's this classroom for?" />
+            <label className="social-modal-label" htmlFor="classroom-description">Description (optional)</label>
+            <input id="classroom-description" className="social-modal-input" value={createDesc} onChange={e => setCreateDesc(e.target.value)} placeholder="What's this classroom for?" />
           </div>
           <div className="social-modal-actions">
             <button className="btn btn-secondary btn-compact" onClick={() => setShowCreate(false)} disabled={creating}>Cancel</button>
@@ -165,15 +184,23 @@ export default function ClassroomsPage() {
       {showJoin && (
         <div className="card" style={{ padding: "1.25rem", marginBottom: "1.5rem" }}>
           <div className="social-section-title" style={{ marginTop: 0 }}>Join Classroom</div>
-          <div className="social-add-row">
-            <input className="social-add-input" value={joinCode} onChange={e => setJoinCode(e.target.value.toUpperCase())} placeholder="Enter 6-character code" maxLength={64} />
-            <button className="btn btn-primary btn-compact" onClick={handleJoin}>Join</button>
-          </div>
+          <form className="social-add-row" onSubmit={e => { e.preventDefault(); void handleJoin(); }}>
+            <label htmlFor="classroom-join-code" className="sr-only">Classroom join code</label>
+            <input id="classroom-join-code" className="social-add-input" value={joinCode} onChange={e => setJoinCode(e.target.value.toUpperCase())} placeholder="Enter 6-character code" maxLength={64} autoComplete="off" autoCapitalize="characters" />
+            <button type="submit" className="btn btn-primary btn-compact" disabled={joining || !joinCode.trim()}>{joining ? "Joining…" : "Join"}</button>
+          </form>
         </div>
       )}
 
       {loading || classroomsOwner !== user.id ? (
         <div className="social-empty"><div className="social-empty-icon">📡</div><div>Loading...</div></div>
+      ) : loadFailed ? (
+        <div className="social-empty" role="alert">
+          <div className="social-empty-icon" aria-hidden="true">📡</div>
+          <div className="social-empty-title">Couldn&apos;t load your classrooms</div>
+          <div className="social-empty-text">Check your connection and try again.</div>
+          <button type="button" className="btn btn-primary btn-compact" onClick={() => { void load(); }}>Try again</button>
+        </div>
       ) : classrooms.length === 0 ? (
         <div className="social-empty">
           <div className="social-empty-icon">🏫</div>

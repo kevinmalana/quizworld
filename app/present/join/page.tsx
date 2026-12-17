@@ -4,6 +4,7 @@ import { useState, useEffect, useRef, Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { joinPhoenixPresentation, writeParticipantSession } from "@/lib/presentation/client";
 import { setParticipantName } from "@/lib/presentation/types";
+import { presentationJoinErrorMessage } from "@/lib/presentation/join-error";
 
 function JoinForm() {
   const router       = useRouter();
@@ -74,12 +75,7 @@ function JoinForm() {
       });
       router.push(`/present/${joined.presentationId}/live`);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : "Could not join presentation.";
-      setError(
-        msg.toLowerCase().includes("not found") || msg.toLowerCase().includes("not live")
-          ? "That code doesn't match an active presentation. Double-check the code and try again."
-          : msg
-      );
+      setError(presentationJoinErrorMessage(err));
       setLoading(false);
     }
   };
@@ -112,7 +108,10 @@ function JoinForm() {
           ))}
         </div>
 
+        <label htmlFor="present-join-name" className="sr-only">Your name (optional)</label>
         <input
+          id="present-join-name"
+          autoComplete="nickname"
           value={name}
           onChange={(e) => { setName(e.target.value); setError(""); }}
           placeholder="Your name (optional)"
@@ -122,7 +121,7 @@ function JoinForm() {
         />
 
         {error && (
-          <div className="present-join-error">
+          <div className="present-join-error" role="alert">
             <span className="present-join-error-icon">⚠️</span>
             {error}
           </div>

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import ts from "typescript";
 import { createClient } from "@supabase/supabase-js";
+import { createSingleFlight } from "./single-flight";
 
 function handler(file: string, name: string, scope: Record<string, unknown>) {
   const source = fs.readFileSync(file, "utf8");
@@ -39,10 +40,18 @@ function fixture(file: string, name: string, reply: (url: URL, init: RequestInit
     setPinSearchVal: () => {}, setPinSearchResults: () => {}, setShowPinSearch: () => {},
     setPinMsg: (v: string) => { state.msg = v; state.type = "error"; },
     setMutationError: (v: string) => { state.msg = v; state.type = "error"; },
+    // Double-tap locks: a fresh lock per fixture, UI busy setters are inert.
+    flight: { current: createSingleFlight() }, setBusy: () => {}, setJoining: () => {},
   });
   return { run, requests, state };
 }
 for (const [kind, rpc] of [["groups", "join_trivia_group_by_code"], ["classrooms", "join_classroom_by_code"]]) {
+  test(`${kind}: a double tap on Join sends one request`, async () => {
+    const f = fixture(`app/${kind}/page.tsx`, "handleJoin", url => url.pathname.endsWith(`/rpc/${rpc}`) ? json("joined-id") : json([]));
+    const run = f.run as () => Promise<void>;
+    await Promise.all([run(), run()]);
+    assert.equal(f.requests.filter(r => r.url.pathname.includes("/rpc/")).length, 1);
+  });
   test(`${kind}: private code redemption succeeds without pre-membership SELECT`, async () => {
     const f = fixture(`app/${kind}/page.tsx`, "handleJoin", url => url.pathname.endsWith(`/rpc/${rpc}`) ? json("joined-id") : json([]));
     await f.run();
@@ -137,4 +146,39 @@ test("assignment zero-row deletion displays failure without reloading", async ()
   assert.equal(f.state.loads, 0);
   assert.equal(f.requests[0].url.searchParams.get("classroom_id"), "eq.classroom");
   assert.equal(f.requests[0].url.searchParams.get("select"), "id");
+});
+
+function groupCreateFixture(memberReply: () => Response) {
+  const requests: { url: URL; method: string }[] = [];
+  const state = { msg: "", type: "", loads: 0 };
+  const supabase = createClient("https://example.supabase.co", "test-key", { auth: { persistSession: false, autoRefreshToken: false }, global: { fetch: async (input, init) => {
+    const url = new URL(String(input)); requests.push({ url, method: init?.method ?? "GET" });
+    if (url.pathname.endsWith("/trivia_groups")) return json({ id: "g1", name: "Quiz Club" }, 201);
+    return memberReply();
+  } } });
+  const run = handler("app/groups/page.tsx", "handleCreate", {
+    supabase, user: { id: "actor" }, name: " Quiz Club ", desc: "", emoji: "🎯", isPublic: true,
+    flight: { current: createSingleFlight() }, setBusy: () => {},
+    setMsg: (v: string) => state.msg = v, setMsgType: (v: string) => state.type = v,
+    setShowCreate: () => {}, setName: () => {}, setDesc: () => {}, setEmoji: () => {},
+    setTimeout: () => {}, load: () => state.loads++,
+  }) as () => Promise<void>;
+  const inserts = (table: string) => requests.filter(r => r.method === "POST" && r.url.pathname.endsWith(`/${table}`)).length;
+  return { run, state, inserts };
+}
+
+test("groups: a double tap on Create makes one group", async () => {
+  const f = groupCreateFixture(() => json(null, 201));
+  await Promise.all([f.run(), f.run()]);
+  assert.equal(f.inserts("trivia_groups"), 1);
+  assert.equal(f.inserts("trivia_group_members"), 1);
+  assert.equal(f.state.type, "success");
+});
+
+test("groups: a failed admin-membership write is retried once and then reported", async () => {
+  const f = groupCreateFixture(() => json({ message: "network", code: "08006" }, 400));
+  await f.run();
+  assert.equal(f.inserts("trivia_group_members"), 2);
+  assert.equal(f.state.type, "error", "a half-created group must not be reported as a clean success");
+  assert.equal(f.state.loads, 1, "the list reloads so the owned group still appears");
 });

@@ -198,7 +198,7 @@ export function StudyModeChooser({
         <StudyModeCard
           icon="🃏"
           title="Flashcards"
-          description="See the question, recall the answer, then flip to check."
+          description="See the question, think of your answer, then flip to pick it from the options."
           onClick={() => onChoose("flashcard")}
         />
         <StudyModeCard

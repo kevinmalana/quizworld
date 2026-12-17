@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useRef, useState, useCallback } from "react";
 import Link from "next/link";
 import { supabase } from "@/lib/supabase/client";
 import { useAuth } from "@/components/supabase-provider";
 import { checkAndGrantAchievements } from "@/lib/achievements";
+import { createSingleFlight } from "@/lib/single-flight";
 import {
   MemberRow,
   LeaderboardRow,
@@ -38,6 +39,8 @@ export default function FriendsPage() {
   const [statusMsg, setStatusMsg] = useState("");
   const [statusType, setStatusType] = useState<"success" | "error">("success");
   const [tab, setTab] = useState<Tab>("friends");
+  const [busyAction, setBusyAction] = useState<string | null>(null);
+  const flight = useRef(createSingleFlight());
 
   const load = useCallback(async () => {
     if (!user) return;
@@ -142,24 +145,57 @@ export default function FriendsPage() {
     setSubmitting(false);
   }
 
-  async function acceptRequest(friendshipId: string) {
-    await supabase.from("friendships").update({ status: "accepted" }).eq("id", friendshipId);
-    if (user) checkAndGrantAchievements({ userId: user.id, supabase }).catch(() => {});
-    load();
+  // Each row action is locked while it runs and reports failures instead of
+  // silently reloading the old state.
+  async function runFriendAction(
+    key: string,
+    write: () => PromiseLike<{ error: unknown }>,
+    failure: string,
+    after?: () => void,
+  ) {
+    await flight.current.run(key, async () => {
+      setBusyAction(key);
+      try {
+        const { error } = await write();
+        if (error) { setStatusMsg(failure); setStatusType("error"); return; }
+        after?.();
+        await load();
+      } catch {
+        setStatusMsg(`${failure} Check your connection.`); setStatusType("error");
+      } finally {
+        setBusyAction(null);
+      }
+    });
   }
 
-  async function declineRequest(friendshipId: string) {
-    await supabase.from("friendships").update({ status: "declined" }).eq("id", friendshipId);
-    load();
+  function acceptRequest(friendshipId: string) {
+    return runFriendAction(
+      `accept:${friendshipId}`,
+      () => supabase.from("friendships").update({ status: "accepted" }).eq("id", friendshipId),
+      "Could not accept that request. Please try again.",
+      () => { if (user) checkAndGrantAchievements({ userId: user.id, supabase }).catch(() => {}); },
+    );
   }
 
-  async function removeFriend(friendshipId: string) {
-    await supabase.from("friendships").delete().eq("id", friendshipId);
-    load();
+  function declineRequest(friendshipId: string) {
+    return runFriendAction(
+      `decline:${friendshipId}`,
+      () => supabase.from("friendships").update({ status: "declined" }).eq("id", friendshipId),
+      "Could not decline that request. Please try again.",
+    );
+  }
+
+  function removeFriend(friendshipId: string) {
+    return runFriendAction(
+      `remove:${friendshipId}`,
+      () => supabase.from("friendships").delete().eq("id", friendshipId),
+      "Could not remove that friend. Please try again.",
+    );
   }
 
   if (!user) return (
     <div className="container social-shell">
+      <SocialPageHeader title="👥 Friends" subtitle="Connect with other players and compete on the leaderboard." />
       <SocialEmpty
         icon="👥"
         title="Sign in to use Friends"
@@ -181,8 +217,12 @@ export default function FriendsPage() {
       <div className="card social-section-card">
         <div className="social-section-title">🔍 Add Friend by Username</div>
         <div className="social-add-row">
+          <label htmlFor="friend-username" className="sr-only">Friend's username</label>
           <input
+            id="friend-username"
             className="social-add-input"
+            autoComplete="off"
+            autoCapitalize="none"
             placeholder="Enter exact username..."
             value={searchVal}
             onChange={e => setSearchVal(e.target.value)}
@@ -221,8 +261,8 @@ export default function FriendsPage() {
                 <div className="social-member-handle">@{req.username}</div>
               </div>
               <div className="social-pending-actions">
-                <button className="btn btn-primary btn-compact" onClick={() => acceptRequest(req.id)}>Accept</button>
-                <button className="btn btn-secondary btn-compact" onClick={() => declineRequest(req.id)}>Decline</button>
+                <button className="btn btn-primary btn-compact" onClick={() => acceptRequest(req.id)} disabled={busyAction !== null && busyAction.endsWith(req.id)}>{busyAction === `accept:${req.id}` ? "Accepting..." : "Accept"}</button>
+                <button className="btn btn-secondary btn-compact" onClick={() => declineRequest(req.id)} disabled={busyAction !== null && busyAction.endsWith(req.id)}>{busyAction === `decline:${req.id}` ? "Declining..." : "Decline"}</button>
               </div>
             </div>
           ))}
@@ -252,8 +292,10 @@ export default function FriendsPage() {
                   <button
                     className="btn btn-secondary btn-compact social-btn-sm"
                     onClick={() => f.friendship_id && removeFriend(f.friendship_id)}
+                    disabled={busyAction === `remove:${f.friendship_id}`}
+                    aria-label={`Remove ${f.display_name || f.username} from friends`}
                   >
-                    Remove
+                    {busyAction === `remove:${f.friendship_id}` ? "Removing..." : "Remove"}
                   </button>
                 }
               />

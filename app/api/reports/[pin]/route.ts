@@ -8,6 +8,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { createServerClient } from "@supabase/ssr";
+import { pickHostReport } from "@/lib/report-lookup";
 
 // Match all 6-char PINs (alphanumeric, matching the Phoenix Pin generator)
 const PIN_RE = /^[A-Z0-9]{4,12}$/i;
@@ -55,21 +56,25 @@ export async function GET(
     .from("game_results")
     .select("*")
     .eq("pin", pin.toUpperCase())
-    .single();
+    .order("finished_at", { ascending: false })
+    .limit(50);
 
-  if (error || !data) {
-    return NextResponse.json({ error: "Report not found" }, { status: 404 });
+  if (error) {
+    return NextResponse.json({ error: "Could not load the report" }, { status: 503 });
   }
 
-  // 3) PIN ownership check (defense in depth — even though
-  //    host_id matches auth.uid() under the new RLS, this matches what
-  //    the old client-side check expected and is symmetric with admin).
-  if ((data as { host_id?: string }).host_id !== user.id) {
+  // 3) PINs repeat across finished games (no unique index), so pick the
+  //    caller's own newest result instead of assuming a single row.
+  const pick = pickHostReport((data ?? []) as Array<{ host_id?: string | null; finished_at?: string | null }>, user.id);
+  if (pick.kind === "missing") {
+    return NextResponse.json({ error: "Report not found" }, { status: 404 });
+  }
+  if (pick.kind === "forbidden") {
     return NextResponse.json(
       { error: "This game report is only visible to the host who started the game." },
       { status: 403 }
     );
   }
 
-  return NextResponse.json({ result: data });
+  return NextResponse.json({ result: pick.row });
 }

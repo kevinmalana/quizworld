@@ -91,14 +91,17 @@ const flush = async () => { for (let i = 0; i < 10; i++) await new Promise(r => 
 
 // --- app/classrooms/page.tsx -------------------------------------------------
 
-function classroomsHarness() {
+function classroomsHarness(options: { failMemberships?: boolean } = {}) {
   const scope = asyncScopeSim();
-  const state: { classrooms: unknown[] } = { classrooms: [] };
+  const state: { classrooms: unknown[]; loadFailed: boolean; loading: boolean } = { classrooms: [], loadFailed: false, loading: true };
   const gateA = deferred();
   const supabase = {
     from: (table: string) => queryBuilder((sel, filters) => {
       const owner = JSON.stringify(filters).includes('B"') ? "B" : "A";
-      if (table === "classroom_members" && sel.includes("role")) return { data: [{ classroom_id: `room-${owner}`, role: "teacher" }] };
+      if (table === "classroom_members" && sel.includes("role")) {
+        if (options.failMemberships) return { data: null, error: { message: "network down" } };
+        return { data: [{ classroom_id: `room-${owner}`, role: "teacher" }] };
+      }
       if (table === "classrooms") return { data: [{ id: `room-${owner}`, name: `${owner} private class` }] };
       return { data: [{ classroom_id: `room-${owner}` }] };
     }, gateA.promise),
@@ -108,10 +111,31 @@ function classroomsHarness() {
     supabase, user, beginRead: scope.beginRead,
     setClassrooms: (v: unknown[]) => { state.classrooms = v; },
     setClassroomsOwner: () => {},
-    setLoading: () => {},
+    setLoading: (v: boolean) => { state.loading = v; },
+    setLoadFailed: (v: boolean) => { state.loadFailed = v; },
   }, "load") as () => Promise<void>;
   return { state, gateA, loadAs };
 }
+
+test("classrooms: a failed read shows an error, not an empty class list", async () => {
+  const h = classroomsHarness({ failMemberships: true });
+  const pending = h.loadAs({ id: "A" })();
+  h.gateA.release();
+  await pending; await flush();
+  assert.equal(h.state.loadFailed, true, "a failed read must surface as an error");
+  assert.equal(h.state.loading, false, "the spinner must stop");
+  assert.deepEqual(h.state.classrooms, []);
+});
+
+test("classrooms: a successful read clears an earlier failure", async () => {
+  const h = classroomsHarness();
+  h.state.loadFailed = true;
+  const pending = h.loadAs({ id: "A" })();
+  h.gateA.release();
+  await pending; await flush();
+  assert.equal(h.state.loadFailed, false);
+  assert.equal((h.state.classrooms as { id: string }[])[0].id, "room-A");
+});
 
 test("classrooms: signing out discards account A's in-flight read", async () => {
   const h = classroomsHarness();
@@ -191,13 +215,15 @@ test("present: an uninterrupted read still applies", async () => {
 
 // --- app/report/[pin]/page.tsx -----------------------------------------------
 
-function reportHarness() {
+function reportHarness(options: { offline?: boolean; html5xx?: boolean } = {}) {
   const scope = asyncScopeSim();
-  const state = { result: null as unknown, error: null as string | null, pushes: [] as string[] };
+  const state = { result: null as unknown, error: null as string | null, pushes: [] as string[], retryable: false, loading: true };
   const reportRequestKey = { current: null as string | null };
   const gate = deferred();
   const fetchMock = async (url: string) => {
     await gate.promise;
+    if (options.offline) throw new TypeError("Failed to fetch");
+    if (options.html5xx) return new Response("<html>Bad gateway</html>", { status: 502, headers: { "Content-Type": "text/html" } });
     return new Response(JSON.stringify({ result: { pin: url.split("/").pop() } }), { status: 200, headers: { "Content-Type": "application/json" } });
   };
   const js = effectText("app/report/[pin]/page.tsx", "pin");
@@ -207,10 +233,38 @@ function reportHarness() {
     setResult: (v: unknown) => { state.result = v; },
     setResultKey: () => {},
     setError: (v: string | null) => { state.error = v; },
-    setLoading: () => {},
+    setLoading: (v: boolean) => { state.loading = v; },
+    setRetryable: (v: boolean) => { state.retryable = v; },
   }, "effect") as () => void)();
   return { state, gate, runAs };
 }
+
+test("report: a network failure ends loading with a retryable error", async () => {
+  const h = reportHarness({ offline: true });
+  h.runAs({ id: "A" }, "PIN1");
+  h.gate.release(); await flush();
+  assert.equal(h.state.loading, false, "Loading report... must not stay up forever");
+  assert.equal(h.state.retryable, true);
+  assert.match(h.state.error ?? "", /connection/);
+  assert.equal(h.state.result, null);
+});
+
+test("report: a non-JSON 5xx page ends loading with a retryable error", async () => {
+  const h = reportHarness({ html5xx: true });
+  h.runAs({ id: "A" }, "PIN1");
+  h.gate.release(); await flush();
+  assert.equal(h.state.loading, false);
+  assert.equal(h.state.retryable, true);
+  assert.equal(h.state.result, null);
+});
+
+test("report: a stale failure cannot overwrite the newer PIN", async () => {
+  const h = reportHarness({ offline: true });
+  h.runAs({ id: "A" }, "PIN1");
+  h.runAs(null, "PIN1");
+  h.gate.release(); await flush();
+  assert.equal(h.state.error, null, "a superseded read must not write an error");
+});
 
 test("report: a late PIN1 read cannot render under PIN2", async () => {
   const h = reportHarness();

@@ -238,6 +238,7 @@ export default function PresentPage() {
             Give your presentation a title to finish.
           </p>
           <input
+            aria-label="Imported presentation title"
             value={importTitle}
             onChange={(e) => { setImportTitle(e.target.value); setImportError(""); }}
             placeholder="Presentation title…"
@@ -372,6 +373,7 @@ export default function PresentPage() {
       <div className="present-create-row" style={{ display: "grid", gridTemplateColumns: "1fr auto", gap: "0.75rem", marginBottom: "2rem", alignItems: "flex-start" }}>
         <div>
           <input
+            aria-label="New presentation title"
             value={title}
             onChange={(e) => { setTitle(e.target.value); setCreateError(""); }}
             placeholder="New presentation title…"

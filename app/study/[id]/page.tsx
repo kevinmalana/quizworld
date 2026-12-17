@@ -1,7 +1,7 @@
 export const revalidate = 3600;
 
 import type { Metadata } from "next";
-import { redirect } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { createClient } from "@/utils/supabase/server";
 import { CATEGORY_EMOJIS } from "@/lib/shared";
 import StudyPageClient from "./StudyPageClient";
@@ -57,15 +57,18 @@ export default async function StudyPage({ params }: PageProps) {
   const { id } = await params;
   const supabase = await createClient();
 
-  // If accessed by UUID, redirect to slug URL
-  if (UUID_RE.test(id)) {
-    const { data: quiz } = await supabase
-      .from("quizzes")
-      .select("slug")
-      .eq("id", id)
-      .eq("is_public", true)
-      .single();
-    const slug = quiz?.slug as string | null;
+  // Look the quiz up with the visitor's own session so owners and classroom
+  // members can still study private quizzes, exactly as the client loader does.
+  const { data: quiz, error } = UUID_RE.test(id)
+    ? await supabase.from("quizzes").select("slug, is_public").eq("id", id).is("archived_at", null).maybeSingle()
+    : await supabase.from("quizzes").select("slug, is_public").eq("slug", id).is("archived_at", null).maybeSingle();
+
+  // Only a confirmed miss is a 404; a failed lookup falls through to the client.
+  if (!error && !quiz) notFound();
+
+  // If accessed by UUID, redirect public quizzes to their slug URL
+  if (UUID_RE.test(id) && quiz?.is_public) {
+    const slug = quiz.slug as string | null;
     if (slug) redirect(`/study/${slug}`);
   }
 

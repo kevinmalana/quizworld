@@ -103,8 +103,8 @@ export default function PublicProfilePage() {
   if (notFound) return (
     <div className="container social-shell">
       <div className="social-empty">
-        <div className="social-empty-icon">🔍</div>
-        <div className="social-empty-title">Profile not found</div>
+        <div className="social-empty-icon" aria-hidden="true">🔍</div>
+        <h1 className="social-empty-title">Profile not found</h1>
         <div className="social-empty-text">No user with username @{username}.</div>
         <Link href="/explore" className="btn btn-secondary btn-compact mt-sm">Browse Explore</Link>
       </div>
