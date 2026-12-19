@@ -1,4 +1,4 @@
-import { fetchAICompletion } from "@/lib/ai-provider";
+import { fetchAICompletion, isUpstreamAIProviderError } from "@/lib/ai-provider";
 import { NextResponse } from "next/server";
 import {
   buildEnrichmentPrompt,
@@ -18,13 +18,18 @@ export async function POST(request: Request) {
   if (rateLimitResponse) return rateLimitResponse;
 
   try {
-    const body = (await request.json()) as {
+    let body: {
       questions?: Array<{
         text: string;
         answers: Array<{ text: string; is_correct: boolean }>;
       }>;
       sourceText?: string;
     };
+    try {
+      body = (await request.json()) as typeof body;
+    } catch {
+      return NextResponse.json({ error: "Invalid JSON request body." }, { status: 400 });
+    }
 
     const questions = body.questions ?? [];
     const sourceText = body.sourceText?.trim();
@@ -81,13 +86,6 @@ OUTPUT: Valid JSON only. No markdown fences.`,
       }>;
     };
 
-    if (!response.ok) {
-      return NextResponse.json(
-        { error: payload.error?.message || "AI provider request failed." },
-        { status: 502 }
-      );
-    }
-
     const content = payload.choices?.[0]?.message?.content?.trim();
     if (!content) {
       return NextResponse.json(
@@ -96,7 +94,12 @@ OUTPUT: Valid JSON only. No markdown fences.`,
       );
     }
 
-    const parsed = JSON.parse(sanitizeJsonString(content));
+    let parsed: { enrichments?: unknown };
+    try {
+      parsed = JSON.parse(sanitizeJsonString(content)) as { enrichments?: unknown };
+    } catch {
+      return NextResponse.json({ error: "AI returned invalid enrichment data." }, { status: 502 });
+    }
     const rawEnrichments = Array.isArray(parsed.enrichments) ? parsed.enrichments : [];
 
     const enrichments: EnrichmentResult[] = rawEnrichments.map(
@@ -140,6 +143,10 @@ OUTPUT: Valid JSON only. No markdown fences.`,
         },
         { status: 503 }
       );
+    }
+
+    if (isUpstreamAIProviderError(error)) {
+      return NextResponse.json({ error: message }, { status: 502 });
     }
 
     return NextResponse.json({ error: message }, { status: 500 });

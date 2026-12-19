@@ -1,4 +1,4 @@
-import { fetchAICompletion } from "@/lib/ai-provider";
+import { fetchAICompletion, isUpstreamAIProviderError } from "@/lib/ai-provider";
 import { NextResponse } from "next/server";
 import {
   buildAIQuizPrompt,
@@ -22,7 +22,7 @@ export async function POST(request: Request) {
   if (rateLimitResponse) return rateLimitResponse;
 
   try {
-    const body = (await request.json()) as {
+    let body: {
       sourceText?: string;
       sourceTitle?: string;
       sourceLabel?: string;
@@ -32,6 +32,11 @@ export async function POST(request: Request) {
       // "url" | "paste" | "document" = source text must be substantive
       sourceMode?: "topic" | "url" | "paste" | "document";
     };
+    try {
+      body = (await request.json()) as typeof body;
+    } catch {
+      return NextResponse.json({ error: "Invalid JSON request body." }, { status: 400 });
+    }
 
     const sourceText = body.sourceText?.trim() ?? "";
     const sourceTitle = body.sourceTitle?.trim() ?? "";
@@ -117,13 +122,6 @@ OUTPUT: Valid JSON only. No markdown fences. No commentary outside JSON.`,
       }>;
     };
 
-    if (!response.ok) {
-      return NextResponse.json(
-        { error: payload.error?.message || "AI provider request failed." },
-        { status: 502 }
-      );
-    }
-
     const content = payload.choices?.[0]?.message?.content?.trim();
     if (!content) {
       return NextResponse.json(
@@ -132,8 +130,16 @@ OUTPUT: Valid JSON only. No markdown fences. No commentary outside JSON.`,
       );
     }
 
-    const parsed = JSON.parse(sanitizeJsonString(content));
-    const draft = validateAIQuizDraft(parsed);
+    let draft: ReturnType<typeof validateAIQuizDraft>;
+    try {
+      const parsed = JSON.parse(sanitizeJsonString(content));
+      draft = validateAIQuizDraft(parsed);
+    } catch (parseError) {
+      return NextResponse.json(
+        { error: parseError instanceof Error ? parseError.message : "AI returned an invalid quiz draft." },
+        { status: 422 }
+      );
+    }
 
     // Prompt instructions are not a trust boundary. For source-backed modes,
     // verify that each retained question includes an exact citation from the
@@ -177,6 +183,10 @@ OUTPUT: Valid JSON only. No markdown fences. No commentary outside JSON.`,
         },
         { status: 503 }
       );
+    }
+
+    if (isUpstreamAIProviderError(error)) {
+      return NextResponse.json({ error: message }, { status: 502 });
     }
 
     return NextResponse.json({ error: message }, { status: 500 });

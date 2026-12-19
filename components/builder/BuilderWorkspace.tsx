@@ -41,6 +41,8 @@ type BuilderWorkspaceProps = {
   onDuplicateQuestion: (index: number) => void;
   onEnrich?: () => void;
   enriching?: boolean;
+  enrichError?: string;
+  onDismissEnrichError?: () => void;
 };
 
 export function BuilderWorkspace({
@@ -74,6 +76,8 @@ export function BuilderWorkspace({
   onDuplicateQuestion,
   onEnrich,
   enriching,
+  enrichError,
+  onDismissEnrichError,
 }: BuilderWorkspaceProps) {
   const activeQuestion = questions[activeIndex] || null;
   const [showMobileProps, setShowMobileProps] = useState(false);
@@ -101,6 +105,22 @@ export function BuilderWorkspace({
         isEditing={isEditing}
         isSignedIn={isSignedIn}
       />
+
+      {enrichError && (
+        <div className="builder-enrich-error" role="alert">
+          <span>{enrichError}</span>
+          {onDismissEnrichError && (
+            <button
+              type="button"
+              className="builder-enrich-error__dismiss"
+              onClick={onDismissEnrichError}
+              aria-label="Dismiss enrichment error"
+            >
+              ×
+            </button>
+          )}
+        </div>
+      )}
 
       <div className="builder-main-layout">
         {/* Left sidebar — question list */}

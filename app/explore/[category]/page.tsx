@@ -3,7 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { createClient } from "@/utils/supabase/server";
 import { CATEGORY_EMOJIS } from "@/lib/shared";
-import { canonicalizeCategory } from "@/lib/catalog-discovery";
+import { canonicalizeCategory, categoryVariants } from "@/lib/catalog-discovery";
 
 // Slug → display name mapping
 const SLUG_TO_CATEGORY: Record<string, string> = {
@@ -29,6 +29,10 @@ const SLUG_TO_CATEGORY: Record<string, string> = {
   "travel-and-tourism": "Travel & Tourism",
 };
 
+const CANONICAL_SLUG_OVERRIDES: Record<string, string> = {
+  books: "art-and-literature",
+};
+
 interface PageProps {
   params: Promise<{ category: string }>;
 }
@@ -40,18 +44,20 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
 
   if (!categoryName) return { title: "Category Not Found" };
 
+  const variants = categoryVariants(categoryName);
   const supabase = await createClient();
   const { data: quizzes } = await supabase
     .from("quizzes")
     .select("id")
-    .eq("category", categoryName)
+    .in("category", variants)
     .eq("is_public", true)
     .is("archived_at", null);
 
   const count = quizzes?.length ?? 0;
   const title = `Free ${categoryName} Quizzes — Play Online | QuizWorld`;
   const description = `Play ${count} free ${categoryName.toLowerCase()} quizzes on QuizWorld. Test your knowledge with live multiplayer games or study at your own pace.`;
-  const canonicalUrl = `https://www.quizworld.xyz/explore/${slug}`;
+  const canonicalSlug = CANONICAL_SLUG_OVERRIDES[slug] ?? slug;
+  const canonicalUrl = `https://www.quizworld.xyz/explore/${canonicalSlug}`;
 
   return {
     title,
@@ -78,11 +84,12 @@ export default async function CategoryPage({ params }: PageProps) {
 
   if (!categoryName) notFound();
 
+  const variants = categoryVariants(categoryName);
   const supabase = await createClient();
   const { data: quizzes } = await supabase
     .from("quizzes")
     .select("id, slug, title, category, plays, questions(id), emoji, color")
-    .eq("category", categoryName)
+    .in("category", variants)
     .eq("is_public", true)
     .is("archived_at", null)
     .order("plays", { ascending: false })

@@ -4,7 +4,7 @@ import {
   extractTitleFromHtml,
 } from "@/lib/quiz-import";
 import { checkRateLimit } from "@/lib/rate-limit";
-import { fetchSafeImportUrl, UnsafeImportUrlError } from "@/lib/url-import-security";
+import { fetchSafeImportUrl, readBoundedResponseText, UnsafeImportUrlError } from "@/lib/url-import-security";
 
 const MAX_IMPORT_BYTES = 1_000_000;
 
@@ -13,8 +13,13 @@ export async function POST(request: Request) {
   if (rateLimitResponse) return rateLimitResponse;
 
   try {
-    const body = (await request.json()) as { url?: string };
-    const rawUrl = body.url?.trim();
+    let body: { url?: string };
+    try {
+      body = (await request.json()) as { url?: string };
+    } catch {
+      return NextResponse.json({ error: "Invalid JSON request body." }, { status: 400 });
+    }
+    const rawUrl = typeof body?.url === "string" ? body.url.trim() : "";
 
     if (!rawUrl) {
       return NextResponse.json({ error: "Enter a URL to import from." }, { status: 400 });
@@ -36,23 +41,28 @@ export async function POST(request: Request) {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 10000);
 
-    const response = await fetchSafeImportUrl(parsedUrl, { signal: controller.signal })
-      .finally(() => clearTimeout(timeout));
+    let raw: string;
+    let contentType = "";
+    try {
+      const response = await fetchSafeImportUrl(parsedUrl, { signal: controller.signal });
 
-    if (!response.ok) {
-      return NextResponse.json(
-        { error: `Could not fetch this URL (${response.status}).` },
-        { status: 400 }
-      );
+      if (!response.ok) {
+        return NextResponse.json(
+          { error: `Could not fetch this URL (${response.status}).` },
+          { status: 400 }
+        );
+      }
+
+      const contentLength = Number(response.headers.get("content-length") || 0);
+      if (contentLength > MAX_IMPORT_BYTES) {
+        return NextResponse.json({ error: "This page is too large to import." }, { status: 400 });
+      }
+
+      contentType = response.headers.get("content-type") ?? "";
+      raw = await readBoundedResponseText(response, MAX_IMPORT_BYTES);
+    } finally {
+      clearTimeout(timeout);
     }
-
-    const contentLength = Number(response.headers.get("content-length") || 0);
-    if (contentLength > MAX_IMPORT_BYTES) {
-      return NextResponse.json({ error: "This page is too large to import." }, { status: 400 });
-    }
-
-    const contentType = response.headers.get("content-type") ?? "";
-    const raw = (await response.text()).slice(0, MAX_IMPORT_BYTES);
     const isHtml = contentType.includes("text/html") || /<html/i.test(raw);
     const title = isHtml ? extractTitleFromHtml(raw) : parsedUrl.hostname;
     const extractedText = isHtml ? extractReadableTextFromHtml(raw) : raw.trim();
