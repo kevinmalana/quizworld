@@ -46,6 +46,12 @@ defmodule QuizworldRealtime.Games do
     call_or_restore(pin, fn pid -> GameServer.mint_bot_invite(pid, host_token, attrs) end)
   end
 
+  def post_cohost_commentary(pin, expected_instance_id, label, text) do
+    call_or_restore(pin, fn pid ->
+      GameServer.post_cohost_commentary(pid, expected_instance_id, label, text)
+    end)
+  end
+
   def extend_reveal(pin, host_token) do
     transition(pin, fn pid -> GameServer.extend_reveal(pid, host_token) end)
   end

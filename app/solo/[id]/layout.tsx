@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import "@/styles/solo.css";
 import { createClient } from "@/utils/supabase/server";
 
 type LayoutProps = {

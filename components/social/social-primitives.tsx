@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { calcLevel } from "@/components/study/study-session-panels";
+import { calcLevel } from "@/lib/study/levels";
 
 // ─── Shared social UI primitives ──────────────────────────────────────────────
 // These components are used across friends, classrooms, groups, leaderboard,

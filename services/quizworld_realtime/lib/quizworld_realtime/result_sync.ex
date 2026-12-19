@@ -53,18 +53,25 @@ defmodule QuizworldRealtime.ResultSync do
        p_results: %{
          players:
            Enum.map(Map.values(game.players || %{}), fn player ->
-             %{
+             base = %{
                id: player.id,
                nickname: player.nickname,
                avatar: Map.get(player, :avatar) || Map.get(player, "avatar"),
-               score: player.score
+               score: player.score,
+               is_bot: Map.get(player, :is_bot, false)
              }
+
+             case Map.get(player, :agent_meta) do
+               %{} = meta -> Map.put(base, :agent_meta, meta)
+               _ -> base
+             end
            end),
          question_count: length(question_breakdown),
          scored_question_count: Enum.count(question_breakdown, & &1.scored),
          finished_status: game.status,
          # Game mode data
          game_mode: game.game_mode || "classic",
+         room_policy: Map.get(game, :room_policy, "no_bots"),
          eliminated: MapSet.to_list(game.eliminated || MapSet.new()),
          teams:
            Enum.into(game.teams || %{}, %{}, fn {k, v} -> {k, Map.drop(v, [:__struct__])} end),
@@ -105,6 +112,7 @@ defmodule QuizworldRealtime.ResultSync do
             player_id: player_id,
             nickname: if(player, do: player.nickname, else: "Unknown"),
             avatar: if(player, do: Map.get(player, :avatar), else: nil),
+            is_bot: if(player, do: Map.get(player, :is_bot, false), else: false),
             answer_id: row.answer_id,
             is_correct: if(scored, do: row.is_correct, else: nil),
             points_awarded: if(scored, do: row.points_awarded, else: 0),

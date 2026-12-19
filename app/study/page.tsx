@@ -6,7 +6,7 @@ import { supabase } from "@/lib/supabase/client";
 import { useAuth } from "@/components/supabase-provider";
 import { AvailableStudyQuizCard, ContinueStudyQuizCard } from "@/components/study/study-quiz-card";
 import { StudyStatsDashboard, type StudyProgressRow, type StudySessionRow } from "@/components/study/study-dashboard";
-import { calcLevel } from "@/components/study/study-session-panels";
+import { calcLevel } from "@/lib/study/levels";
 import { CATEGORY_COLORS } from "@/lib/shared";
 import { buildLoginHref } from "@/lib/auth/redirects";
 import { catalogSearchFilter, normalizeCatalogSearch, canonicalizeCategory, categoryVariants, formatCatalogCount, mergeCatalogPage } from "@/lib/catalog-discovery";

@@ -1,6 +1,6 @@
 # Live-game vocabulary
 
-This glossary covers live quizzes, not self-paced study or live presentations. See the [authority matrix](README.md#authority-across-game-and-practice-modes) for how these modes differ.
+This glossary covers live quizzes, not self-paced study or live presentations. See [runtime ownership](../../CONTEXT.md#runtime-ownership) for how these modes differ.
 
 - **Quiz**: an ordered collection of questions used to create a game.
 - **Game**: one running competition using a fixed quiz and game mode.

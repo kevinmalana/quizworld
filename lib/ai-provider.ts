@@ -14,6 +14,16 @@ export function getAIProviderConfig(env: ProviderEnvironment = process.env) {
   return { apiUrl, apiKey: required("QUIZWORLD_AI_API_KEY"), model: required("QUIZWORLD_AI_MODEL") };
 }
 
+const UPSTREAM_AI_PROVIDER_ERRORS = new Set([
+  "AI provider request failed.",
+  "AI provider returned an empty response.",
+  "AI response is too large.",
+]);
+
+export function isUpstreamAIProviderError(error: unknown): boolean {
+  return error instanceof Error && UPSTREAM_AI_PROVIDER_ERRORS.has(error.message);
+}
+
 /** Fixed output ceiling, deadline and no retries: every accepted call is bounded. */
 export async function fetchAICompletion(
   payload: Record<string, unknown>,

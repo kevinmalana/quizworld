@@ -11,8 +11,10 @@ defmodule QuizworldRealtime.RateLimiter do
     "POST:/api/sessions/*/join" => {2_000, 60},
     "POST:/api/sessions/*/start" => {20, 60},
     "POST:/api/sessions/*/reveal" => {60, 60},
+    "POST:/api/sessions/*/extend_reveal" => {60, 60},
     "POST:/api/sessions/*/advance" => {60, 60},
     "POST:/api/sessions/*/answer" => {24_000, 60},
+    "POST:/api/sessions/*/bots/invite" => {60, 60},
     # Shared-IP budgets cover four simultaneous 200-player classes, including
     # 2x retries: 1,600 joins, 19,200 five-second polls/answers per minute.
     # Buckets remain IP-wide (not PIN-wide), so rotating rooms cannot evade caps.
@@ -77,11 +79,17 @@ defmodule QuizworldRealtime.RateLimiter do
       method == "POST" and Regex.match?(~r|^/api/sessions/[^/]+/reveal$|, path) ->
         "POST:/api/sessions/*/reveal"
 
+      method == "POST" and Regex.match?(~r|^/api/sessions/[^/]+/extend_reveal$|, path) ->
+        "POST:/api/sessions/*/extend_reveal"
+
       method == "POST" and Regex.match?(~r|^/api/sessions/[^/]+/advance$|, path) ->
         "POST:/api/sessions/*/advance"
 
       method == "POST" and Regex.match?(~r|^/api/sessions/[^/]+/answer$|, path) ->
         "POST:/api/sessions/*/answer"
+
+      method == "POST" and Regex.match?(~r|^/api/sessions/[^/]+/bots/invite$|, path) ->
+        "POST:/api/sessions/*/bots/invite"
 
       method == "GET" and Regex.match?(~r|^/api/sessions/[^/]+$|, path) ->
         "GET:/api/sessions/*"

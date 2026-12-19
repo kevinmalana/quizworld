@@ -15,6 +15,8 @@ defmodule QuizworldRealtime.Game do
     room_policy: "no_bots",
     max_bots: 0,
     reveal_extensions_used: 0,
+    reveal_deadline_at: nil,
+    cohost_commentary_rounds: MapSet.new(),
     status: "waiting",
     current_question_index: -1,
     question_started_at: nil,
@@ -34,6 +36,7 @@ defmodule QuizworldRealtime.Game do
 
   @max_players 200
   @max_reveal_extensions 3
+  @reveal_window_seconds 15
 
   def new(attrs) do
     now = DateTime.utc_now()
@@ -58,148 +61,281 @@ defmodule QuizworldRealtime.Game do
     }
   end
 
-  def snapshot(%__MODULE__{} = game), do: snapshot(game, :host)
+  def snapshot(%__MODULE__{} = game), do: snapshot(game, :host, [])
 
-  def snapshot(%__MODULE__{} = game, role) do
+  def snapshot(%__MODULE__{} = game, role), do: snapshot(game, role, [])
+
+  def snapshot(%__MODULE__{} = game, role, opts) when is_list(opts) do
+    cache = Keyword.get(opts, :round_cache)
     current_question = current_question(game)
     current_question_id = if current_question, do: current_question["id"], else: nil
     current_answers = Map.get(game.answers, current_question_id, %{})
 
-    players =
-      game.players
-      |> Map.values()
-      |> Enum.map(&Map.drop(&1, [:player_token]))
-      |> Enum.sort_by(& &1.joined_at, fn left, right ->
-        DateTime.compare(left, right) != :gt
-      end)
+    players = if cache, do: cache.players, else: sorted_public_players(game.players)
+    quiz_meta = if cache, do: cache.quiz_meta, else: build_quiz_meta(game)
 
-    question_with_counts =
-      if current_question do
-        %{
-          public_question(current_question, game.status)
-          | "answers" =>
-              Enum.map(current_question["answers"], fn answer ->
-                count =
-                  current_answers
-                  |> Map.values()
-                  |> Enum.count(&(&1.answer_id == answer["id"]))
+    ready_player_ids = if cache, do: cache.ready_player_ids, else: sorted_ready_player_ids(game)
 
-                answer
-                |> public_answer(game.status)
-                |> Map.put("count", count)
-              end)
-        }
-      else
-        nil
-      end
+    eliminated = if cache, do: cache.eliminated, else: MapSet.to_list(game.eliminated)
+    scored_questions = if cache, do: cache.scored_questions, else: scored_questions(game)
 
-    # Build question history for host analytics
-    question_history =
-      game.questions
-      |> Enum.with_index()
-      |> Enum.filter(fn {_q, idx} ->
-        idx < game.current_question_index or
-          (game.status == "finished" and idx == game.current_question_index)
-      end)
-      |> Enum.map(fn {question, idx} ->
-        question_answers = Map.get(game.answers, question["id"], %{})
-        correct_answer = Enum.find(question["answers"] || [], &Map.get(&1, "is_correct", false))
+    scored_question_count =
+      if cache, do: cache.scored_question_count, else: length(scored_questions)
 
-        %{
-          "index" => idx,
-          "question_id" => question["id"],
-          "question_type" => question["question_type"],
-          "text" => question["text"],
-          "correct_answer_id" => if(correct_answer, do: correct_answer["id"], else: nil),
-          "correct_answer_text" => if(correct_answer, do: correct_answer["text"], else: nil),
-          "time_limit" => question["time_limit"],
-          "points" => question["points"],
-          "responses" =>
-            question_answers
-            |> Enum.map(fn {pid, row} ->
-              player = Map.get(game.players, pid)
+    include_option_counts? = game.status != "active" or host_role?(role)
 
-              %{
-                "player_id" => pid,
-                "nickname" => if(player, do: player.nickname, else: "Unknown"),
-                "avatar" => if(player, do: Map.get(player, :avatar), else: nil),
-                "answer_id" => row.answer_id,
-                "is_correct" => row.is_correct,
-                "points_awarded" => row.points_awarded,
-                "response_time_ms" => row.response_time_ms
-              }
-            end)
-        }
-      end)
+    projected_question =
+      project_current_question(
+        current_question,
+        current_answers,
+        game.status,
+        include_option_counts?
+      )
 
-    scored_questions =
-      game.questions
-      |> Enum.with_index()
-      |> Enum.filter(fn {question, idx} ->
-        question["question_type"] != "poll" and
-          (idx < game.current_question_index or
-             (game.status in ["reveal", "finished"] and idx == game.current_question_index))
-      end)
-
-    correct_counts =
-      Map.new(game.players, fn {pid, _player} ->
-        count =
-          Enum.count(scored_questions, fn {question, _idx} ->
-            get_in(game.answers, [question["id"], pid, :is_correct]) == true
-          end)
-
-        {pid, count}
-      end)
-
-    host_snapshot = %{
+    base = %{
       game_instance_id: game.instance_id,
-      correct_counts: correct_counts,
-      scored_question_count: length(scored_questions),
+      scored_question_count: scored_question_count,
       pin: game.pin,
       quiz_id: game.quiz_id,
       category: game.category,
       game_mode: game.game_mode || "classic",
       room_policy: Map.get(game, :room_policy, "no_bots"),
       max_bots: Map.get(game, :max_bots, 0),
-      quiz: %{
-        id: game.quiz_id,
-        category: game.category,
-        questions:
-          Enum.map(game.questions, fn question ->
-            %{
-              "id" => question["id"],
-              "order_index" => question["order_index"]
-            }
-          end)
-      },
+      reveal_extensions_used: Map.get(game, :reveal_extensions_used, 0),
+      reveal_deadline_at: Map.get(game, :reveal_deadline_at),
+      quiz: quiz_meta,
       status: game.status,
       current_question_index: game.current_question_index,
       question_started_at: game.question_started_at,
       created_at: game.created_at,
       updated_at: game.updated_at,
       players: players,
-      current_question: question_with_counts,
-      current_answers:
-        current_answers
-        |> Map.values()
-        |> Enum.map(
-          &Map.take(&1, [:player_id, :answer_id, :response_time_ms, :is_correct, :points_awarded])
-        ),
-      ready_player_ids:
-        game
-        |> Map.get(:ready_player_ids, MapSet.new())
-        |> MapSet.to_list()
-        |> Enum.sort(),
-      question_history: question_history,
+      current_question: projected_question,
+      ready_player_ids: ready_player_ids,
       # Survival mode
-      eliminated: MapSet.to_list(game.eliminated),
+      eliminated: eliminated,
       alive_count: map_size(game.players) - MapSet.size(game.eliminated),
       # Team Battle mode
       teams: game.teams,
       team_assignments: game.team_assignments
     }
 
-    shape_snapshot(host_snapshot, role)
+    attach_role_fields(base, game, role, current_answers, scored_questions, cache)
+  end
+
+  def round_cache(%__MODULE__{} = game) do
+    scored = scored_questions(game)
+
+    %{
+      players: sorted_public_players(game.players),
+      quiz_meta: build_quiz_meta(game),
+      ready_player_ids: sorted_ready_player_ids(game),
+      eliminated: MapSet.to_list(game.eliminated),
+      scored_questions: scored,
+      scored_question_count: length(scored),
+      question_history: build_question_history(game),
+      correct_counts: build_all_correct_counts(game, scored)
+    }
+  end
+
+  defp host_role?(role), do: role in [:host, :host_player]
+
+  defp sorted_public_players(players) do
+    players
+    |> Map.values()
+    |> Enum.map(&Map.drop(&1, [:player_token, :bot_jti]))
+    |> Enum.sort_by(& &1.joined_at, fn left, right ->
+      DateTime.compare(left, right) != :gt
+    end)
+  end
+
+  defp build_quiz_meta(game) do
+    %{
+      id: game.quiz_id,
+      category: game.category,
+      questions:
+        Enum.map(game.questions, fn question ->
+          %{
+            "id" => question["id"],
+            "order_index" => question["order_index"]
+          }
+        end)
+    }
+  end
+
+  defp sorted_ready_player_ids(game) do
+    game
+    |> Map.get(:ready_player_ids, MapSet.new())
+    |> MapSet.to_list()
+    |> Enum.sort()
+  end
+
+  defp project_current_question(nil, _current_answers, _status, _include_counts?), do: nil
+
+  defp project_current_question(question, _current_answers, status, false) do
+    public_question(question, status)
+  end
+
+  defp project_current_question(question, current_answers, status, true) do
+    counts_by_answer =
+      current_answers
+      |> Map.values()
+      |> Enum.frequencies_by(& &1.answer_id)
+
+    %{
+      public_question(question, status)
+      | "answers" =>
+          Enum.map(question["answers"], fn answer ->
+            answer
+            |> public_answer(status)
+            |> Map.put("count", Map.get(counts_by_answer, answer["id"], 0))
+          end)
+    }
+  end
+
+  defp scored_questions(game) do
+    game.questions
+    |> Enum.with_index()
+    |> Enum.filter(fn {question, idx} ->
+      question["question_type"] != "poll" and
+        (idx < game.current_question_index or
+           (game.status in ["reveal", "finished"] and idx == game.current_question_index))
+    end)
+  end
+
+  defp build_question_history(game) do
+    game.questions
+    |> Enum.with_index()
+    |> Enum.filter(fn {_q, idx} ->
+      idx < game.current_question_index or
+        (game.status == "finished" and idx == game.current_question_index)
+    end)
+    |> Enum.map(fn {question, idx} ->
+      question_answers = Map.get(game.answers, question["id"], %{})
+      correct_answer = Enum.find(question["answers"] || [], &Map.get(&1, "is_correct", false))
+
+      %{
+        "index" => idx,
+        "question_id" => question["id"],
+        "question_type" => question["question_type"],
+        "text" => question["text"],
+        "correct_answer_id" => if(correct_answer, do: correct_answer["id"], else: nil),
+        "correct_answer_text" => if(correct_answer, do: correct_answer["text"], else: nil),
+        "time_limit" => question["time_limit"],
+        "points" => question["points"],
+        "responses" =>
+          Enum.map(question_answers, fn {pid, row} ->
+            player = Map.get(game.players, pid)
+
+            %{
+              "player_id" => pid,
+              "nickname" => if(player, do: player.nickname, else: "Unknown"),
+              "avatar" => if(player, do: Map.get(player, :avatar), else: nil),
+              "is_bot" => if(player, do: Map.get(player, :is_bot, false), else: false),
+              "answer_id" => row.answer_id,
+              "is_correct" => row.is_correct,
+              "points_awarded" => row.points_awarded,
+              "response_time_ms" => row.response_time_ms
+            }
+          end)
+      }
+    end)
+  end
+
+  defp build_all_correct_counts(game, scored_questions) do
+    initial = Map.new(game.players, fn {pid, _player} -> {pid, 0} end)
+
+    Enum.reduce(scored_questions, initial, fn {question, _idx}, acc ->
+      question_answers = Map.get(game.answers, question["id"], %{})
+
+      Enum.reduce(question_answers, acc, fn {pid, row}, inner_acc ->
+        if row.is_correct == true and Map.has_key?(inner_acc, pid) do
+          Map.update!(inner_acc, pid, &(&1 + 1))
+        else
+          inner_acc
+        end
+      end)
+    end)
+  end
+
+  defp attach_role_fields(base, game, role, current_answers, scored_questions, cache)
+       when role in [:host, :host_player] do
+    question_history = if cache, do: cache.question_history, else: build_question_history(game)
+
+    correct_counts =
+      if cache, do: cache.correct_counts, else: build_all_correct_counts(game, scored_questions)
+
+    projected_answers =
+      current_answers
+      |> Map.values()
+      |> Enum.map(
+        &Map.take(&1, [:player_id, :answer_id, :response_time_ms, :is_correct, :points_awarded])
+      )
+
+    base
+    |> Map.put(:correct_counts, correct_counts)
+    |> Map.put(:current_answers, projected_answers)
+    |> Map.put(:question_history, question_history)
+  end
+
+  defp attach_role_fields(
+         base,
+         game,
+         {:player, player_id},
+         current_answers,
+         scored_questions,
+         cache
+       ) do
+    own_answers =
+      case Map.get(current_answers, player_id) do
+        nil ->
+          []
+
+        row ->
+          row
+          |> Map.take([:player_id, :answer_id, :response_time_ms, :is_correct, :points_awarded])
+          |> shape_player_answer(game.status)
+          |> List.wrap()
+      end
+
+    player_correct_counts =
+      cond do
+        cache ->
+          Map.take(cache.correct_counts, [player_id])
+
+        Map.has_key?(game.players, player_id) ->
+          count =
+            Enum.count(scored_questions, fn {question, _idx} ->
+              get_in(game.answers, [question["id"], player_id, :is_correct]) == true
+            end)
+
+          %{player_id => count}
+
+        true ->
+          %{}
+      end
+
+    player_snapshot =
+      base
+      |> Map.put(:current_answers, own_answers)
+      |> Map.put(:correct_counts, player_correct_counts)
+
+    if game.status == "finished" do
+      missed =
+        for {question, _idx} <- scored_questions,
+            is_binary(question["id"]),
+            get_in(game.answers, [question["id"], player_id, :is_correct]) != true do
+          question["id"]
+        end
+
+      Map.put(player_snapshot, :own_missed_question_ids, missed)
+    else
+      player_snapshot
+    end
+  end
+
+  defp attach_role_fields(base, _game, _public, _current_answers, _scored_questions, _cache) do
+    base
   end
 
   def cohost_snapshot(%__MODULE__{} = game) do
@@ -215,7 +351,7 @@ defmodule QuizworldRealtime.Game do
           |> Enum.frequencies_by(& &1.answer_id)
 
         answers =
-          Enum.map(current_question["answers"], fn answer ->
+          Enum.map(current_question["answers"] || [], fn answer ->
             base = %{"id" => answer["id"], "text" => answer["text"]}
 
             if game.status in ["reveal", "finished"] do
@@ -258,6 +394,8 @@ defmodule QuizworldRealtime.Game do
       status: game.status,
       game_mode: game.game_mode || "classic",
       room_policy: Map.get(game, :room_policy, "no_bots"),
+      reveal_extensions_used: Map.get(game, :reveal_extensions_used, 0),
+      reveal_deadline_at: Map.get(game, :reveal_deadline_at),
       current_question_index: game.current_question_index,
       total_questions: length(game.questions),
       player_count: map_size(game.players),
@@ -298,6 +436,14 @@ defmodule QuizworldRealtime.Game do
     end
   end
 
+  defp shape_snapshot(snapshot, _public) do
+    snapshot
+    |> Map.delete(:current_answers)
+    |> Map.delete(:correct_counts)
+    |> Map.delete(:question_history)
+    |> hide_live_answer_counts()
+  end
+
   defp missed_question_ids_from_history(
          %{status: "finished", question_history: history},
          player_id
@@ -314,14 +460,6 @@ defmodule QuizworldRealtime.Game do
   end
 
   defp missed_question_ids_from_history(_snapshot, _player_id), do: nil
-
-  defp shape_snapshot(snapshot, _public) do
-    snapshot
-    |> Map.delete(:current_answers)
-    |> Map.delete(:correct_counts)
-    |> Map.delete(:question_history)
-    |> hide_live_answer_counts()
-  end
 
   defp shape_player_answer(answer, "active"), do: Map.take(answer, [:player_id, :answer_id])
   defp shape_player_answer(answer, _status), do: answer
@@ -365,6 +503,13 @@ defmodule QuizworldRealtime.Game do
 
   defp secure_equal?(_left, _right), do: false
 
+  def verify_host(%__MODULE__{host_token: expected}, candidate)
+      when is_binary(expected) and is_binary(candidate) do
+    if secure_equal?(expected, candidate), do: :ok, else: {:error, :not_host}
+  end
+
+  def verify_host(_game, _candidate), do: {:error, :not_host}
+
   def host_token(%__MODULE__{} = game), do: game.host_token
 
   def join_player(%__MODULE__{status: status}, _attrs) when status != "waiting" do
@@ -405,11 +550,33 @@ defmodule QuizworldRealtime.Game do
     end
   end
 
-  def join_bot(%__MODULE__{status: status}, _attrs) when status != "waiting" do
+  def join_bot(%__MODULE__{} = game, attrs) do
+    bot_jti = blank_to_nil(Map.get(attrs, "bot_jti"))
+
+    case find_bot_by_jti(game, bot_jti) do
+      %{id: existing_id, player_token: existing_token} ->
+        {:ok, game, existing_token, existing_id}
+
+      nil ->
+        admit_new_bot(game, attrs, bot_jti)
+    end
+  end
+
+  defp find_bot_by_jti(_game, nil), do: nil
+
+  defp find_bot_by_jti(%__MODULE__{players: players}, bot_jti) do
+    players
+    |> Map.values()
+    |> Enum.find(fn player ->
+      Map.get(player, :is_bot, false) == true and Map.get(player, :bot_jti) == bot_jti
+    end)
+  end
+
+  defp admit_new_bot(%__MODULE__{status: status}, _attrs, _bot_jti) when status != "waiting" do
     {:error, :session_closed}
   end
 
-  def join_bot(%__MODULE__{} = game, attrs) do
+  defp admit_new_bot(%__MODULE__{} = game, attrs, bot_jti) do
     policy = Map.get(game, :room_policy, "no_bots")
     max_bots = Map.get(game, :max_bots, 0)
 
@@ -444,6 +611,7 @@ defmodule QuizworldRealtime.Game do
           avatar: blank_to_nil(Map.get(attrs, "avatar")) || "🤖",
           score: 0,
           is_bot: true,
+          bot_jti: bot_jti,
           agent_meta: %{
             label: nickname,
             model: blank_to_nil(Map.get(attrs, "model"))
@@ -457,15 +625,52 @@ defmodule QuizworldRealtime.Game do
     end
   end
 
+  def record_cohost_commentary(%__MODULE__{status: status} = game)
+      when status in ["waiting", "reveal"] do
+    round_key = {status, game.current_question_index}
+    rounds = Map.get(game, :cohost_commentary_rounds, MapSet.new())
+
+    if MapSet.member?(rounds, round_key) do
+      {:error, :already_commented_this_round}
+    else
+      next_game =
+        game
+        |> Map.put(:cohost_commentary_rounds, MapSet.put(rounds, round_key))
+        |> touch()
+
+      {:ok, next_game}
+    end
+  end
+
+  def record_cohost_commentary(%__MODULE__{}), do: {:error, :commentary_not_allowed_now}
+
   def extend_reveal(%__MODULE__{} = game, host_token) do
-    with :ok <- ensure_host(game, host_token),
+    with :ok <- verify_host(game, host_token),
          :ok <- ensure_status(game, "reveal") do
       used = Map.get(game, :reveal_extensions_used, 0)
 
       if used >= @max_reveal_extensions do
         {:error, :extension_limit_reached}
       else
-        {:ok, touch(%{game | reveal_extensions_used: used + 1})}
+        now = DateTime.utc_now()
+        base_deadline =
+          case Map.get(game, :reveal_deadline_at) do
+            %DateTime{} = dt ->
+              if DateTime.compare(dt, now) == :gt, do: dt, else: now
+
+            _ ->
+              now
+          end
+
+        next_deadline = DateTime.add(base_deadline, @reveal_window_seconds, :second)
+
+        next_game =
+          game
+          |> Map.put(:reveal_extensions_used, used + 1)
+          |> Map.put(:reveal_deadline_at, next_deadline)
+          |> touch()
+
+        {:ok, next_game}
       end
     end
   end
@@ -700,16 +905,22 @@ defmodule QuizworldRealtime.Game do
           game.teams
         end
 
-      {:ok,
-       touch(%{
-         game
-         | status: "reveal",
-           reveal_extensions_used: 0,
-           players: next_players,
-           eliminated: next_eliminated,
-           teams: next_teams,
-           answers: Map.put(game.answers, question["id"], scored_rows)
-       })}
+      reveal_deadline = DateTime.add(DateTime.utc_now(), @reveal_window_seconds, :second)
+
+      next_game =
+        %{
+          game
+          | status: "reveal",
+            players: next_players,
+            eliminated: next_eliminated,
+            teams: next_teams,
+            answers: Map.put(game.answers, question["id"], scored_rows)
+        }
+        |> Map.put(:reveal_extensions_used, 0)
+        |> Map.put(:reveal_deadline_at, reveal_deadline)
+        |> touch()
+
+      {:ok, next_game}
     end
   end
 
@@ -751,20 +962,24 @@ defmodule QuizworldRealtime.Game do
       if game.current_question_index >= last_question_index or
            (game.game_mode == "survival" and alive_count < 2) do
         {:ok,
-         touch(%{
+         %{
            game
            | status: "finished",
              question_started_at: nil,
              result_sync_status: :pending
-         })}
+         }
+         |> Map.put(:reveal_deadline_at, nil)
+         |> touch()}
       else
         {:ok,
-         touch(%{
+         %{
            game
            | status: "active",
              current_question_index: game.current_question_index + 1,
              question_started_at: DateTime.utc_now()
-         })}
+         }
+         |> Map.put(:reveal_deadline_at, nil)
+         |> touch()}
       end
     end
   end
@@ -963,23 +1178,24 @@ defmodule QuizworldRealtime.Game do
     |> to_string()
   end
 
-  defp blank_to_nil(nil), do: nil
-
-  defp blank_to_nil(value) do
-    trimmed = String.trim(to_string(value))
+  defp blank_to_nil(value) when is_binary(value) do
+    trimmed = String.trim(value)
     if trimmed == "", do: nil, else: trimmed
   end
+
+  defp blank_to_nil(_value), do: nil
 
   defp player_id do
     "player_" <> Base.url_encode64(:crypto.strong_rand_bytes(9), padding: false)
   end
 
-  defp normalize_nickname(value) do
+  defp normalize_nickname(value) when is_binary(value) do
     value
-    |> to_string()
     |> String.trim()
     |> String.slice(0, 20)
   end
+
+  defp normalize_nickname(_value), do: ""
 
   defp nickname_taken?(%__MODULE__{players: players}, nickname) do
     normalized = String.downcase(nickname)

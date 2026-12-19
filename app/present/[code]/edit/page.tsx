@@ -3,6 +3,7 @@
 import { useEffect, useState, useCallback, useRef } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase/client";
+import { buildLoginHref } from "@/lib/auth/redirects";
 
 import type { Slide, SlideType } from "@/lib/presentation/types";
 import { startPhoenixPresentation, writePresenterToken } from "@/lib/presentation/client";
@@ -11,10 +12,12 @@ import { defaultContent } from "@/components/present/edit/slide-types";
 import { EditorTopbar } from "@/components/present/edit/editor-topbar";
 import { SlideListPanel } from "@/components/present/edit/slide-list-panel";
 import { SlideEditorPanel } from "@/components/present/edit/slide-editor-panel";
+import dynamic from "next/dynamic";
 import { SlidePreview } from "@/components/present/edit/slide-preview";
-import { AddSlideModal } from "@/components/present/edit/add-slide-modal";
-import { ImportDeckPanel } from "@/components/present/edit/import-deck-panel";
 import { useSerializedAutosave } from "@/lib/autosave/use-serialized-autosave";
+
+const AddSlideModal = dynamic(() => import("@/components/present/edit/add-slide-modal").then((m) => m.AddSlideModal));
+const ImportDeckPanel = dynamic(() => import("@/components/present/edit/import-deck-panel").then((m) => m.ImportDeckPanel));
 
 export default function PresentationEditor() {
   const params = useParams();
@@ -183,7 +186,7 @@ export default function PresentationEditor() {
 
     if (!session?.access_token) {
       setPresenting(false);
-      router.push("/login");
+      router.push(buildLoginHref(`/present/${code}/edit`));
       return;
     }
 

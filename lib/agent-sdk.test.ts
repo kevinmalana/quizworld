@@ -8,18 +8,27 @@ import {
   mintBotInvite,
 } from "./agent-sdk/bot-client";
 
-test("agent SDK builds WSS/WS BotSocket URLs and validates PIN topics", () => {
+test("agent SDK builds WSS/WS BotSocket URLs, handles subpaths, and validates PINs and tokens", () => {
   assert.equal(
     buildBotSocketUrl("https://quizworld-xs0g.onrender.com/", "tok_123"),
     "wss://quizworld-xs0g.onrender.com/bot_socket/websocket?token=tok_123&vsn=2.0.0",
   );
   assert.equal(
-    buildBotSocketUrl("http://localhost:4100", "tok_local"),
+    buildBotSocketUrl("https://quizworld-xs0g.onrender.com/rt/", "a+b/c=1"),
+    "wss://quizworld-xs0g.onrender.com/rt/bot_socket/websocket?token=a%2Bb%2Fc%3D1&vsn=2.0.0",
+  );
+  assert.equal(
+    buildBotSocketUrl("http://localhost:4100", " tok_local "),
     "ws://localhost:4100/bot_socket/websocket?token=tok_local&vsn=2.0.0",
   );
-  assert.equal(buildBotChannelTopic("123456"), "bot_game:123456");
+  assert.equal(buildBotChannelTopic(" ab12 "), "bot_game:AB12");
+  assert.equal(buildBotChannelTopic("123456789012"), "bot_game:123456789012");
+  assert.throws(() => buildBotChannelTopic("123"));
+  assert.throws(() => buildBotChannelTopic("1234567890123"));
   assert.throws(() => buildBotChannelTopic("../evil"));
   assert.throws(() => buildBotSocketUrl("ftp://bad.example", "tok"));
+  assert.throws(() => buildBotSocketUrl("https://quizworld.example/?x=1", "tok"));
+  assert.throws(() => buildBotSocketUrl("https://quizworld.example", "   "), /botToken is required/);
 
   const spec = createBotConnectionSpec({
     serviceUrl: "https://quizworld-xs0g.onrender.com",
@@ -29,9 +38,38 @@ test("agent SDK builds WSS/WS BotSocket URLs and validates PIN topics", () => {
   });
   assert.equal(spec.topic, "bot_game:654321");
   assert.equal(spec.role, "bot_player");
+  assert.throws(() =>
+    createBotConnectionSpec({
+      serviceUrl: "https://quizworld-xs0g.onrender.com",
+      pin: "654321",
+      botToken: "  ",
+      role: "bot_player",
+    }),
+  );
 });
 
-test("mintBotInvite calls Phoenix /api/sessions/:pin/bots/invite and surfaces errors", async () => {
+test("mintBotInvite validates inputs, calls Phoenix invite endpoint, and rejects malformed responses", async () => {
+  await assert.rejects(
+    () =>
+      mintBotInvite({
+        serviceUrl: "ftp://bad.example",
+        pin: "123456",
+        hostToken: "host-secret",
+        role: "bot_player",
+      }),
+    /http or https/,
+  );
+  await assert.rejects(
+    () =>
+      mintBotInvite({
+        serviceUrl: "https://quizworld-xs0g.onrender.com",
+        pin: "123456",
+        hostToken: "   ",
+        role: "bot_player",
+      }),
+    /hostToken is required/,
+  );
+
   const invite = await mintBotInvite(
     {
       serviceUrl: "https://quizworld-xs0g.onrender.com",
@@ -59,8 +97,21 @@ test("mintBotInvite calls Phoenix /api/sessions/:pin/bots/invite and surfaces er
     () =>
       mintBotInvite(
         { serviceUrl: "https://quizworld-xs0g.onrender.com", pin: "123456", hostToken: "host-secret", role: "bot_player" },
-        async () => new Response(JSON.stringify({ error: "This room is Standard (No Bots)." }), { status: 422 }),
+        async () => new Response("<html>Bad Gateway</html>", { status: 502 }),
       ),
-    /Standard \(No Bots\)/,
+    /HTTP 502/,
+  );
+
+  await assert.rejects(
+    () =>
+      mintBotInvite(
+        { serviceUrl: "https://quizworld-xs0g.onrender.com", pin: "123456", hostToken: "host-secret", role: "bot_player" },
+        async () =>
+          new Response(
+            JSON.stringify({ bot_token: "tok", role: "superadmin", game_instance_id: "inst-99" }),
+            { status: 201, headers: { "Content-Type": "application/json" } },
+          ),
+      ),
+    /Could not mint bot invite/,
   );
 });

@@ -27,6 +27,6 @@ defmodule QuizworldRealtimeWeb.BotSocket do
   @impl true
   def id(socket) do
     claims = socket.assigns[:bot_claims] || %{}
-    "bot:#{claims["pin"]}:#{claims["game_instance_id"]}:#{claims["role"]}"
+    "bot:#{claims["pin"]}:#{claims["game_instance_id"]}:#{claims["jti"]}"
   end
 end

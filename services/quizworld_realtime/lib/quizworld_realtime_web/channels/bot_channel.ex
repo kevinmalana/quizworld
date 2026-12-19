@@ -1,10 +1,12 @@
 defmodule QuizworldRealtimeWeb.BotChannel do
   @moduledoc """
   Rate-limited, instance-fenced Phoenix Channel for plugged-in AI bots:
-  - `bot_player`: joins a `bots_allowed` / `bot_arena` room, receives standard
-    player snapshots (zero answer leaks), and submits answers on the server clock.
+  - `bot_player`: joins a `bots_allowed` / `bot_arena` room (with idempotent
+    reconnect by `jti`), receives standard player snapshots (zero answer leaks),
+    and submits answers on the server clock.
   - `co_host`: subscribes to the strictly PII-free aggregate topic and may send
-    bounded advisory commentary (max 400 chars, 1/round) during waiting/reveal.
+    bounded advisory commentary (max 400 chars, 1/round enforced on Game state)
+    during waiting/reveal.
   """
 
   use QuizworldRealtimeWeb, :channel
@@ -32,16 +34,19 @@ defmodule QuizworldRealtimeWeb.BotChannel do
   end
 
   defp join_as_bot_player(pin, claims, socket) do
+    # Subscribe before joining so transitions in the join window are never missed.
+    Phoenix.PubSub.subscribe(QuizworldRealtime.PubSub, Games.topic(pin))
+
     bot_attrs = %{
       "nickname" => claims["label"],
       "avatar" => "🤖",
-      "model" => claims["model"]
+      "model" => claims["model"],
+      "bot_jti" => claims["jti"]
     }
 
     with {:ok, snapshot, player_token, player_id} <-
            Games.join_bot(pin, claims["game_instance_id"], bot_attrs),
          true <- snapshot.game_instance_id == claims["game_instance_id"] do
-      Phoenix.PubSub.subscribe(QuizworldRealtime.PubSub, Games.topic(pin))
       Phoenix.PubSub.subscribe(QuizworldRealtime.PubSub, Games.player_topic(pin, player_id))
 
       next_socket =
@@ -61,16 +66,15 @@ defmodule QuizworldRealtimeWeb.BotChannel do
   end
 
   defp join_as_cohost(pin, claims, socket) do
+    Phoenix.PubSub.subscribe(QuizworldRealtime.PubSub, Games.cohost_topic(pin))
+
     with {:ok, cohost_view} <- Games.cohost_snapshot(pin),
          true <- cohost_view.game_instance_id == claims["game_instance_id"] do
-      Phoenix.PubSub.subscribe(QuizworldRealtime.PubSub, Games.cohost_topic(pin))
-
       next_socket =
         socket
         |> assign(:pin, pin)
         |> assign(:game_instance_id, cohost_view.game_instance_id)
         |> assign(:bot_role, "co_host")
-        |> assign(:last_commentary_index, nil)
         |> assign(:rate_bucket, new_bucket())
 
       {:ok, %{cohost_session: cohost_view}, next_socket}
@@ -120,96 +124,82 @@ defmodule QuizworldRealtimeWeb.BotChannel do
   def handle_info(_other, socket), do: {:noreply, socket}
 
   @impl true
-  def handle_in(
-        "bot:answer",
-        %{"answer_id" => answer_id} = payload,
-        %{assigns: %{bot_role: "bot_player"}} = socket
-      ) do
-    with :ok <- check_payload_size(payload),
-         {:ok, next_socket} <- check_rate_limit(socket) do
-      case Games.submit_answer(
-             next_socket.assigns.pin,
-             next_socket.assigns.player_id,
-             next_socket.assigns.player_token,
-             answer_id,
-             0
+  def handle_in(event, payload, socket) do
+    case check_rate_limit(socket) do
+      {:error, reason, next_socket} ->
+        {:reply, {:error, %{reason: to_string(reason)}}, next_socket}
+
+      {:ok, next_socket} ->
+        case check_payload_size(payload) do
+          :ok -> dispatch_command(event, payload, next_socket)
+          {:error, reason} -> {:reply, {:error, %{reason: to_string(reason)}}, next_socket}
+        end
+    end
+  end
+
+  defp dispatch_command(
+         "bot:answer",
+         %{"answer_id" => answer_id},
+         %{assigns: %{bot_role: "bot_player"}} = socket
+       )
+       when is_binary(answer_id) do
+    case Games.submit_answer(
+           socket.assigns.pin,
+           socket.assigns.player_id,
+           socket.assigns.player_token,
+           answer_id,
+           0
+         ) do
+      {:ok, snapshot} ->
+        if snapshot.game_instance_id == socket.assigns.game_instance_id do
+          {:reply, {:ok, %{session: snapshot}}, socket}
+        else
+          {:stop, :normal, {:error, %{reason: "session_replaced"}}, socket}
+        end
+
+      {:error, reason} ->
+        {:reply, {:error, %{reason: to_string(reason)}}, socket}
+    end
+  end
+
+  defp dispatch_command(
+         "cohost:commentary",
+         %{"text" => text},
+         %{assigns: %{bot_role: "co_host"}} = socket
+       )
+       when is_binary(text) do
+    cleaned = text |> String.trim() |> String.slice(0, @max_commentary_chars)
+
+    if cleaned == "" do
+      {:reply, {:error, %{reason: "empty_commentary"}}, socket}
+    else
+      case Games.post_cohost_commentary(
+             socket.assigns.pin,
+             socket.assigns.game_instance_id,
+             socket.assigns.bot_claims["label"],
+             cleaned
            ) do
-        {:ok, snapshot} ->
-          if snapshot.game_instance_id == next_socket.assigns.game_instance_id do
-            {:reply, {:ok, %{session: snapshot}}, next_socket}
-          else
-            {:stop, :normal, {:error, %{reason: "session_replaced"}}, next_socket}
-          end
+        {:ok, result} ->
+          {:reply, {:ok, result}, socket}
+
+        {:error, :session_replaced} ->
+          {:stop, :normal, {:error, %{reason: "session_replaced"}}, socket}
 
         {:error, reason} ->
-          {:reply, {:error, %{reason: to_string(reason)}}, next_socket}
+          {:reply, {:error, %{reason: to_string(reason)}}, socket}
       end
-    else
-      {:error, reason, next_socket} ->
-        {:reply, {:error, %{reason: to_string(reason)}}, next_socket}
-
-      {:error, reason} ->
-        {:reply, {:error, %{reason: to_string(reason)}}, socket}
     end
   end
 
-  def handle_in(
-        "cohost:commentary",
-        %{"text" => text} = payload,
-        %{assigns: %{bot_role: "co_host"}} = socket
-      ) do
-    with :ok <- check_payload_size(payload),
-         {:ok, next_socket} <- check_rate_limit(socket),
-         {:ok, view} <- Games.cohost_snapshot(next_socket.assigns.pin),
-         true <- view.game_instance_id == next_socket.assigns.game_instance_id,
-         true <- view.status in ["waiting", "reveal"] do
-      round_key = {view.status, view.current_question_index}
-
-      if next_socket.assigns.last_commentary_index == round_key do
-        {:reply, {:error, %{reason: "already_commented_this_round"}}, next_socket}
-      else
-        cleaned = text |> to_string() |> String.trim() |> String.slice(0, @max_commentary_chars)
-
-        if cleaned == "" do
-          {:reply, {:error, %{reason: "empty_commentary"}}, next_socket}
-        else
-          event = %{
-            game_instance_id: view.game_instance_id,
-            question_index: view.current_question_index,
-            label: next_socket.assigns.bot_claims["label"],
-            text: cleaned
-          }
-
-          Phoenix.PubSub.broadcast(
-            QuizworldRealtime.PubSub,
-            Games.host_topic(next_socket.assigns.pin),
-            {:cohost_commentary, event}
-          )
-
-          {:reply, {:ok, %{sent: true}}, assign(next_socket, :last_commentary_index, round_key)}
-        end
-      end
-    else
-      false ->
-        {:reply, {:error, %{reason: "commentary_not_allowed_now"}}, socket}
-
-      {:error, reason, next_socket} ->
-        {:reply, {:error, %{reason: to_string(reason)}}, next_socket}
-
-      {:error, reason} ->
-        {:reply, {:error, %{reason: to_string(reason)}}, socket}
-    end
-  end
-
-  def handle_in(_event, _payload, socket) do
+  defp dispatch_command(_event, _payload, socket) do
     {:reply, {:error, %{reason: "unsupported_bot_command"}}, socket}
   end
 
   defp check_payload_size(payload) do
-    if byte_size(Jason.encode!(payload)) <= @max_frame_bytes do
-      :ok
-    else
-      {:error, :payload_too_large}
+    case Jason.encode(payload) do
+      {:ok, encoded} when byte_size(encoded) <= @max_frame_bytes -> :ok
+      {:ok, _encoded} -> {:error, :payload_too_large}
+      {:error, _reason} -> {:error, :invalid_payload}
     end
   end
 

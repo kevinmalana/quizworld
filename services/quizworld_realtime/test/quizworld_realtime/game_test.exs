@@ -632,4 +632,30 @@ defmodule QuizworldRealtime.GameTest do
     # Team mode: no one eliminated
     assert MapSet.size(revealed.eliminated) == 0
   end
+
+  test "role-scoped and cached snapshots match host-projected snapshots across phases" do
+    {:ok, game, p1_token, p1_id} = Game.join_player(new_game(), %{"nickname" => "Ada"})
+    {:ok, game, _p2_token, p2_id} = Game.join_player(game, %{"nickname" => "Ben"})
+    {:ok, active} = Game.start(game, Game.host_token(game))
+    {:ok, answered} = Game.submit_answer(active, p1_id, p1_token, "a2", 400)
+    {:ok, revealed} = Game.reveal_current_question(answered, Game.host_token(answered))
+    {:ok, finished} = Game.advance(revealed, Game.host_token(revealed))
+
+    for state <- [active, answered, revealed, finished] do
+      cache = Game.round_cache(state)
+      host = Game.snapshot(state, :host)
+
+      assert Game.snapshot(state, :host, round_cache: cache) == host
+      assert Game.snapshot(state, :host_player, round_cache: cache) == host
+
+      for role <- [:public, {:player, p1_id}, {:player, p2_id}, {:player, "unknown"}] do
+        expected = Game.snapshot_for_role(host, role)
+        assert Game.snapshot(state, role) == expected
+        assert Game.snapshot(state, role, round_cache: cache) == expected
+      end
+    end
+
+    assert Game.snapshot(finished, {:player, p1_id}).own_missed_question_ids == []
+    assert Game.snapshot(finished, {:player, p2_id}).own_missed_question_ids == ["q1"]
+  end
 end

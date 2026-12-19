@@ -332,7 +332,7 @@ test.describe('P2: Mobile Responsive', () => {
     await expect(page.locator('h1')).toContainText('Discover Quizzes');
     const topics = page.locator('.explore-topics');
     await expect(topics.locator('summary')).toBeVisible();
-    await expect(topics.locator('summary')).toContainText('All topics');
+    await expect(topics.locator('summary')).toContainText('Browse topics');
     await topics.locator('summary').click();
     await expect(topics.getByRole('button', { name: /Academic/i })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);

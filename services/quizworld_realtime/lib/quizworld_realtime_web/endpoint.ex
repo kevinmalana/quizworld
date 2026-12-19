@@ -22,7 +22,7 @@ defmodule QuizworldRealtimeWeb.Endpoint do
   )
 
   socket("/bot_socket", QuizworldRealtimeWeb.BotSocket,
-    websocket: true,
+    websocket: [max_frame_size: 16_384, timeout: 60_000],
     longpoll: false
   )
 

@@ -80,13 +80,20 @@ defmodule QuizworldRealtimeWeb.GameChannel do
     {:noreply, socket}
   end
 
-  def handle_info({:cohost_commentary, payload}, socket) do
+  def handle_info(
+        {:cohost_commentary, payload},
+        %{assigns: %{role: role}} = socket
+      )
+      when role in [:host, :host_player] do
     if Map.get(payload, :game_instance_id) == socket.assigns.game_instance_id do
       push(socket, "cohost:commentary", payload)
+      {:noreply, socket}
+    else
+      {:stop, :normal, socket}
     end
-
-    {:noreply, socket}
   end
+
+  def handle_info({:cohost_commentary, _payload}, socket), do: {:noreply, socket}
 
   @impl true
   def handle_info({:player_session_updated, player_snapshot}, socket) do

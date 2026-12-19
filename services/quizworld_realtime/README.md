@@ -35,7 +35,7 @@ Required in production:
 - `SUPABASE_SERVICE_ROLE_KEY`
 - `REDIS_URL`
 
-`PORT` defaults to `4100` locally and is supplied by Render in production.
+`PORT` defaults to `4100` locally; `render.yaml` configures `PORT=4000` in production.
 
 ## Run locally
 
@@ -56,7 +56,7 @@ MIX_ENV=test mix run --no-start test/support/restart_probe.exs
 
 ## Runtime model
 
-Each active PIN has a `GameServer` process. Accepted transitions flow through one commit point in `GameServer`, which prepares timers, creates the public snapshot, stores recovery state and publishes one `session:update` event.
+Each active PIN has a `GameServer` process that serializes room changes. Command and timer paths each prepare timers, persist the host recovery snapshot, and broadcast role-scoped PubSub updates (active answer submissions publish only to the host topic; `Games` publishes initial public and host views on creation).
 
 Public game snapshots contain counts and leaderboard data only. Host channels use a
 validated host token; player channels use a validated player ID/token and receive
@@ -96,20 +96,18 @@ credential fallback is intentionally not supported.
 - `POST /api/sessions`
 - `GET /api/sessions/:pin`
 - session action routes under `/api/sessions/:pin/*`
-- Phoenix Channel topic `game:<PIN>`
+- `GET /api/presentations/:id`
+- `GET /api/presentations/:id/slides/:slide_id/activity`
+- `POST /api/presentations/:id/start`
+- `POST /api/presentations/join`
+- Phoenix Channel topics `game:<PIN>` and `presentation:<ID>`
 - optional LiveView stage `/live/game/:pin`
 
 ## Production
 
 Render uses the repository's `render.yaml` with `services/quizworld_realtime` as the root directory. Secret values are managed in Render and must not be committed.
 
-This repair requires no frontend or schema rollout. Before deploying the service,
-verify the existing `record_game_result_v2`/game-instance uniqueness migration and
-`quizzes.archived_at` are already installed (the baseline service/schema contract).
-The v1 checkpoint encoding stays readable; boot recovery adopts still-existing
-legacy snapshots, but cannot reconstruct records that already expired. Keep Redis
-outbox keys on rollback; old binaries will not drain them, and can reapply the old
-TTL to PIN snapshots. Redeploying the repaired service resumes the retained outbox.
+Before deploying the service, verify the `record_game_result_v2`/game-instance uniqueness migration and `quizzes.archived_at` are installed (the baseline service/schema contract). The v1 checkpoint encoding remains readable; boot recovery adopts still-existing legacy snapshots, but cannot reconstruct records that already expired. Keep Redis outbox keys on rollback; older binaries will not drain them, and can reapply the old TTL to PIN snapshots. Redeploying a current service resumes the retained outbox.
 
 Shared-IP HTTP budgets are finite and IP-wide across PINs: 2,000 joins/minute,
 24,000 answers or session/presentation snapshots/minute, and 48,000 presentation

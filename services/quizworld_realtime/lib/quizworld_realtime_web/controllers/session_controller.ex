@@ -156,7 +156,8 @@ defmodule QuizworldRealtimeWeb.SessionController do
     conn |> put_status(:unprocessable_entity) |> json(%{error: "host_token is required"})
   end
 
-  def extend_reveal(conn, %{"pin" => pin, "host_token" => host_token}) do
+  def extend_reveal(conn, %{"pin" => pin, "host_token" => host_token})
+      when is_binary(host_token) do
     transition(conn, Games.extend_reveal(pin, host_token))
   end
 
@@ -164,7 +165,8 @@ defmodule QuizworldRealtimeWeb.SessionController do
     conn |> put_status(:unprocessable_entity) |> json(%{error: "host_token is required"})
   end
 
-  def invite_bot(conn, %{"pin" => pin, "host_token" => host_token} = params) do
+  def invite_bot(conn, %{"pin" => pin, "host_token" => host_token} = params)
+      when is_binary(host_token) do
     case Games.mint_bot_invite(pin, host_token, params) do
       {:ok, invite} ->
         conn |> put_status(:created) |> json(invite)
