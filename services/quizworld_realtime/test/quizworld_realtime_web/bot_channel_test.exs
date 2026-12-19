@@ -92,8 +92,7 @@ defmodule QuizworldRealtimeWeb.BotChannelTest do
     assert_reply(ref, :error, %{reason: "unsupported_bot_command"})
 
     {:ok, _} = Games.start_game(pin, host_token)
-    assert_push("session:update", %{session: active_snap})
-    assert active_snap.status == "active"
+    assert_push("session:update", %{session: %{status: "active"} = active_snap})
     refute Enum.any?(active_snap.current_question["answers"], &Map.has_key?(&1, "is_correct"))
 
     # Rate limit: 3rd command within 1 second is throttled.
