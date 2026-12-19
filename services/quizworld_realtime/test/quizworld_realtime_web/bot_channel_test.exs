@@ -1,7 +1,7 @@
 defmodule QuizworldRealtimeWeb.BotChannelTest do
   use ExUnit.Case, async: false
   import Phoenix.ChannelTest
-  import Phoenix.ConnTest
+  import Phoenix.ConnTest, except: [connect: 2, connect: 3]
 
   @endpoint QuizworldRealtimeWeb.Endpoint
 
