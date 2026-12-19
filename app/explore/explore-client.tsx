@@ -484,10 +484,10 @@ function ExplorePageContent({
 
   const catalogDescription = loading
     ? "Searching across all quizzes…"
-    : formatCatalogCount(quizzes.length, totalCount, hasActiveFilter ? "result" : "public quiz");
+    : formatCatalogCount(quizzes.length, totalCount, "result");
 
   return (
-    <div className="explore-page">
+    <div className="explore-page print-library">
       {/* Surprise me modal */}
       {surpriseQuiz && (
         <SurpriseModal
@@ -500,14 +500,10 @@ function ExplorePageContent({
 
       <div className="container explore-container">
         {/* Hero section */}
-        <section className="explore-hero animate-pop-in">
+        <section className="explore-hero">
           <h1 className="font-display home-hero-title">
             Discover Quizzes
           </h1>
-
-          <p className="home-hero-desc">
-            Search public quiz sets, jump into host mode, or study a topic at your own pace.
-          </p>
 
           <div className="home-hero-actions">
             <Link prefetch={false} href="/host" onNavigate={saveScrollBeforeNavigation} className="btn btn-secondary">Host a Game</Link>
@@ -519,19 +515,20 @@ function ExplorePageContent({
         <section className="explore-controls" aria-label="Find your next round">
           <div className="explore-filter-col">
             <div className="explore-search-row">
-              <input
-                ref={searchInputRef}
-                type="search"
-                aria-label="Search public quizzes"
-                placeholder="Search titles or categories"
-                value={search}
-                onChange={(e) => changeFilters({ search: e.target.value })}
-                className="explore-search-input"
-              />
-              {search.length > 0 && <button type="button" className="btn btn-secondary explore-clear-search" onClick={() => { changeFilters({ search: "" }); searchInputRef.current?.focus(); }}>Clear search</button>}
+              <div className="library-input">
+                <input
+                  ref={searchInputRef}
+                  type="search"
+                  aria-label="Search public quizzes"
+                  placeholder="Search titles or categories"
+                  value={search}
+                  onChange={(e) => changeFilters({ search: e.target.value })}
+                  className="explore-search-input"
+                />
+                {search.length > 0 && <button type="button" className="btn btn-secondary explore-clear-search" onClick={() => { changeFilters({ search: "" }); searchInputRef.current?.focus(); }}>Clear search</button>}
+              </div>
 
-              <div className="explore-sort-row">
-                <span className="explore-sort-label">Sort:</span>
+              <div className="explore-sort-row" role="group" aria-label="Sort quizzes">
                 {SORT_OPTIONS.map((opt) => (
                   <button
                     key={opt.value}
@@ -544,16 +541,16 @@ function ExplorePageContent({
                     <span>{opt.label}</span>
                   </button>
                 ))}
-                <span className="explore-results-badge" role="status">{loading ? "Searching…" : fetchError && !failedRequest?.append ? "Search unavailable" : `${totalCount} results`}</span>
               </div>
             </div>
 
-            <p className="explore-counter-note" title={PLAY_COUNTER_PROVENANCE}>{PLAY_COUNTER_SUMMARY}</p>
-            {/* Super-category selector (replaces flat chip row) */}
+            {/* Topic filters */}
             <details className="explore-topics" open={topicsOpen} onToggle={(event) => setTopicsOpen(event.currentTarget.open)}>
-              <summary><span>Browse topics</span><span>{activeCategory === "All" ? "All topics" : activeCategory}</span></summary>
+              <summary><span>Browse topics</span><span>{activeCategory === "All" ? "" : activeCategory}</span></summary>
               <SuperCategorySelector activeCategory={activeCategory} onCategoryChange={category => changeFilters({ category })} />
             </details>
+            <span className="explore-results-badge" role="status">{loading ? "Searching…" : fetchError && !failedRequest?.append ? "Search unavailable" : !totalCount ? "0 results" : catalogDescription}</span>
+            <p className="explore-counter-note" title={PLAY_COUNTER_PROVENANCE}>{PLAY_COUNTER_SUMMARY}</p>
           </div>
         </section>
 
@@ -603,7 +600,7 @@ function ExplorePageContent({
           <>
             {/* Main grid / search results */}
             <section className="explore-results" aria-label="Quiz results">
-              <header className="explore-results-heading"><h2 className="font-display">{hasActiveFilter ? "Search Results" : "All Quizzes"}</h2><p>{catalogDescription}</p></header>
+              <header className="explore-results-heading visually-hidden"><h2 className="font-display">{hasActiveFilter ? "Search Results" : "All Quizzes"}</h2></header>
               <div className="grid-3">
                 {quizzes.map((q) => (
                   <ExploreQuizCard key={q.id} quiz={q} creator={creators.get(q.creator_id)} onNavigate={saveScrollBeforeNavigation} />

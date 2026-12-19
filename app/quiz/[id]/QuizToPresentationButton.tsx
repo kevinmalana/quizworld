@@ -47,7 +47,7 @@ export function QuizToPresentationButton({ quizId }: { quizId: string }) {
         onClick={() => void convert()}
         disabled={loading || converting}
       >
-        {converting ? "Creating deck…" : "✨ Turn into presentation"}
+        {converting ? "Creating deck…" : "Turn into presentation"}
       </button>
       {error ? <span role="alert" style={{ color: "var(--error, #c53030)", fontSize: "0.75rem", fontWeight: 700 }}>{error}</span> : null}
     </div>

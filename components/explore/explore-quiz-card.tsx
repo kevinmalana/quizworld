@@ -2,7 +2,8 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { SubjectIcon, subjectFor } from "@/components/shared/subject-icon";
+import { TopicPrint } from "@/components/shared/topic-print";
+import { subjectFor } from "@/components/shared/subject-icon";
 import { catalogQuestionCount, type CatalogRow } from "@/lib/catalog-discovery";
 import { formatPlayCount, playCountTitle } from "@/lib/catalog-metrics";
 import type { ExploreCreator } from "@/lib/explore-creators";
@@ -44,19 +45,17 @@ export function ExploreQuizCard({ quiz, creator, onNavigate }: {
   }
 
   return (
-    <div className={`card card-hover explore-quiz-card subject-tone-${subjectFor(quiz.category).tone}`}>
-      <div className="explore-quiz-card-header">
-        <SubjectIcon category={quiz.category} />
-        <span className="tag explore-quiz-category">{quiz.category}</span>
-      </div>
+    <div className={`card explore-quiz-card print-card subject-tone-${subjectFor(quiz.category).tone}`}>
+      <div className="print-cover"><TopicPrint category={quiz.category} title={quiz.title} id={quiz.id} /></div>
+      <span className="print-category">{quiz.category}</span>
 
       <h3 className="font-display explore-quiz-title"><Link prefetch={false} href={`/quiz/${identifier}`} onNavigate={onNavigate}>{quiz.title}</Link></h3>
 
-      <div className="explore-quiz-creator">
+      <div className="explore-quiz-creator" hidden={!creator && !!quiz.creator_id}>
         {creator?.avatar.startsWith('http') ? (
           <img src={creator.avatar} alt="" className="explore-quiz-creator-avatar" style={{ objectFit: 'cover' }} />
         ) : (
-          <span className="explore-quiz-creator-avatar" aria-hidden="true">{creator?.avatar || "👤"}</span>
+          <span className="explore-quiz-creator-avatar" aria-hidden="true">{creator?.avatar || ""}</span>
         )}
         <div className="explore-quiz-creator-info">
           <span className="explore-quiz-creator-name">
@@ -68,7 +67,7 @@ export function ExploreQuizCard({ quiz, creator, onNavigate }: {
           </span>
           {creator && (
             <span className="explore-quiz-creator-level" title={creator.levelTitle}>
-              ⭐ Lv {creator.level} · {creator.levelTitle}
+              Lv {creator.level} · {creator.levelTitle}
             </span>
           )}
         </div>
@@ -76,7 +75,7 @@ export function ExploreQuizCard({ quiz, creator, onNavigate }: {
 
       <div className="explore-quiz-meta">
         <span className="explore-quiz-meta-item">
-          <strong>{catalogQuestionCount(quiz)}</strong> questions
+          <strong>{catalogQuestionCount(quiz)}</strong> {catalogQuestionCount(quiz) === 1 ? "question" : "questions"}
         </span>
         <span className="explore-quiz-meta-item" title={playCountTitle(quiz.plays)}>
           {formatPlayCount(quiz.plays)}

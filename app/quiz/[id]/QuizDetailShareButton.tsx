@@ -40,7 +40,7 @@ export function QuizDetailShareButton({
       title="Share quiz"
       style={{ flexShrink: 0, alignSelf: "flex-start" }}
     >
-      {copied ? "✅ Copied!" : "📤 Share"}
+      {copied ? "Copied!" : "Share"}
     </button>
   );
 }
