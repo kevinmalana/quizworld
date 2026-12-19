@@ -1,0 +1,21 @@
+# QuizWorld
+
+> QuizWorld (https://www.quizworld.xyz) is a live multiplayer quiz and study platform. Hosts run real-time games (up to 200 players joining by 6-digit PIN on phones, no account needed) in Classic, Survival, and Team modes, plus interactive Presentations and Study Hall (Flashcards & QuickFire).
+
+## Plug In Your AI (MCP Server)
+- Remote MCP endpoint (Streamable HTTP, JSON-RPC 2.0): `https://www.quizworld.xyz/api/mcp`
+- Authentication: `Authorization: Bearer qw_pat_...` (create a scoped Personal Access Token at `https://www.quizworld.xyz/profile` → Account → Plug In Your AI / MCP Tokens). Cookie authentication is rejected.
+- Authoring policy: `create_quiz_from_source` expects your AI to author the quiz JSON (`structured_draft`), using your tokens at $0 server cost to QuizWorld. Drafts are created private (`is_public: false`) until reviewed by a human.
+- Privacy policy: `get_class_weak_spots` returns strictly PII-free aggregate question difficulty only (minimum 5 respondents; zero nicknames, player IDs, or avatars).
+
+## Available MCP Tools
+- `create_quiz_from_source` (`quizzes:write`) — Validate and save a structured quiz draft (standard or Hallucination Hunter) and return edit, host, and study links.
+- `launch_live_room` (`rooms:host`) — Verify a quiz and return a pre-filled 1-click host launch URL (`/host?quiz=<id>&mode=<mode>`).
+- `get_class_weak_spots` (`reports:read:aggregate`) — Return PII-free hardest questions and accuracy rates for a finished hosted game (`k >= 5` respondents).
+- `list_my_quizzes` (`quizzes:read`) — List the signed-in creator's own quizzes.
+
+## Resources & Full Reference
+- Full agent guide & JSON schema: https://www.quizworld.xyz/llms-full.txt
+- Zero-key browser authoring bridge: https://www.quizworld.xyz/create (choose "Plug In Your Own AI")
+- Public quiz library: https://www.quizworld.xyz/explore
+- Privacy policy: https://www.quizworld.xyz/privacy

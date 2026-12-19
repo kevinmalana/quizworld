@@ -137,6 +137,12 @@ function HostSetup({ user, preSelectedId }: { user: ReturnType<typeof useAuth>["
   const [error, setError] = useState("");
   const [section, setSection] = useState<"mine" | "recent" | "public">("mine");
   const [gameMode, setGameMode] = useState("classic");
+  useEffect(() => {
+    const requested = new URLSearchParams(window.location.search).get("mode")?.toLowerCase();
+    if (requested === "classic" || requested === "survival" || requested === "team") {
+      setGameMode(requested);
+    }
+  }, []);
   const [playAsHost, setPlayAsHost] = useState(false);
   const [hostPlayerName, setHostPlayerName] = useState("");
   const [hostPlayerAvatar, setHostPlayerAvatar] = useState("🎮");
