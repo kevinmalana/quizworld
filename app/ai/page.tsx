@@ -101,7 +101,7 @@ export default function ConnectAiPage() {
             Copy a ready-made QuizWorld prompt into ChatGPT, Claude, or Gemini — including Hallucination Hunter mode — and paste the JSON right back into the builder.
           </p>
           <Link prefetch={false} href="/create" className="btn btn-secondary btn-compact">
-            Open Quiz Builder →
+            Open Quiz Builder
           </Link>
         </article>
 
@@ -112,7 +112,7 @@ export default function ConnectAiPage() {
             Connect Claude Desktop, Cursor, ChatGPT, or Hermes straight to <code>/api/mcp</code> with a revocable Personal Access Token so your AI can build decks and analyze class weak spots.
           </p>
           <Link prefetch={false} href="/profile?tab=account" className="btn btn-secondary btn-compact">
-            Manage MCP Tokens →
+            Manage MCP Tokens
           </Link>
         </article>
 
@@ -123,7 +123,7 @@ export default function ConnectAiPage() {
             Normal rooms stay 100% human-only by default. Opt into <strong>Allow AI Bots</strong> or <strong>Bot Arena</strong> on Host Setup to mint temporary invite tokens for AI players or a PII-free AI Co-Host.
           </p>
           <Link prefetch={false} href="/host" className="btn btn-secondary btn-compact">
-            Configure Host Lobby →
+            Configure Host Lobby
           </Link>
         </article>
       </section>
@@ -135,7 +135,7 @@ export default function ConnectAiPage() {
         <p className="ai-hub-section__sub">
           QuizWorld implements the MCP Streamable HTTP transport (JSON-RPC 2.0) at{" "}
           <code>https://www.quizworld.xyz/api/mcp</code>. Create a scoped token in{" "}
-          <Link prefetch={false} href="/profile?tab=account">Profile → Account</Link> and paste this config into your AI client:
+          <Link prefetch={false} href="/profile?tab=account">Profile, then Account</Link> and paste this config into your AI client:
         </p>
         <McpConfigPreview />
       </section>

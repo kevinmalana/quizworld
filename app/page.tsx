@@ -55,7 +55,7 @@ export default function HomePage() {
           <p>Connect Claude, ChatGPT, or Cursor directly via QuizWorld&apos;s Remote MCP server, build Hallucination Hunter rounds with zero API keys, or host opt-in Bot Arena rooms.</p>
         </div>
         <div className="home-ai-actions">
-          <Link prefetch={false} href="/ai" className="btn btn-primary btn-compact">Connect AI &amp; MCP →</Link>
+          <Link prefetch={false} href="/ai" className="btn btn-primary btn-compact">Connect AI &amp; MCP</Link>
           <Link prefetch={false} href="/create" className="btn btn-secondary btn-compact">Use Your Own AI</Link>
         </div>
       </div>

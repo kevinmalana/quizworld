@@ -85,7 +85,7 @@ export function McpConfigPreview() {
             {copied ? "✅ Copied" : "📋 Copy Snippet"}
           </button>
           <Link prefetch={false} href="/profile?tab=account" className="btn btn-primary btn-compact">
-            🔑 Get Your MCP Token →
+            🔑 Get Your MCP Token
           </Link>
         </div>
         <span className="text-muted">
