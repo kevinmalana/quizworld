@@ -1,6 +1,5 @@
-import QRCode from "qrcode";
-
 export async function generateQrSvg(value: string): Promise<string> {
+  const { default: QRCode } = await import("qrcode");
   const svg = await QRCode.toString(value, {
     type: "svg",
     errorCorrectionLevel: "M",

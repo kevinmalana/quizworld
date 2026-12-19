@@ -6,7 +6,7 @@ import Link from "next/link";
 import { supabase } from "@/lib/supabase/client";
 import { useAuth } from "@/components/supabase-provider";
 import { useAsyncScope } from "@/lib/use-async-scope";
-import { calcLevel } from "@/components/study/study-session-panels";
+import { calcLevel } from "@/lib/study/levels";
 import { TeacherJourneyCard } from "@/components/classroom/TeacherJourneyCard";
 import { buildClassroomInviteText, buildTeacherClassroomJourney } from "@/lib/classroom/teacher-journey";
 import { buildClassroomNudges, computeClassroomCompletion } from "@/lib/social-recovery";

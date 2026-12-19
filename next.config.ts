@@ -51,7 +51,7 @@ const nextConfig: NextConfig = {
         ],
       },
       {
-        source: "/:all*(svg|png|jpg|jpeg|gif|webp|ico|mp4|webm)",
+        source: "/:all*(svg|png|jpg|jpeg|gif|webp|ico|mp4|webm|woff2|woff)",
         headers: [
           { key: "Cache-Control", value: "public, max-age=31536000, immutable" },
         ],
