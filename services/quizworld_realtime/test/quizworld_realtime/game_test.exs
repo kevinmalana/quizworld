@@ -634,7 +634,7 @@ defmodule QuizworldRealtime.GameTest do
   end
 
   test "role-scoped and cached snapshots match host-projected snapshots across phases" do
-    {:ok, game, p1_token, p1_id} = Game.join_player(sample_game(), %{"nickname" => "Ada"})
+    {:ok, game, p1_token, p1_id} = Game.join_player(new_game(), %{"nickname" => "Ada"})
     {:ok, game, _p2_token, p2_id} = Game.join_player(game, %{"nickname" => "Ben"})
     {:ok, active} = Game.start(game, Game.host_token(game))
     {:ok, answered} = Game.submit_answer(active, p1_id, p1_token, "a2", 400)
