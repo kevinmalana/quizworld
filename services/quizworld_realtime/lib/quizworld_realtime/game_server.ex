@@ -632,6 +632,8 @@ defmodule QuizworldRealtime.GameServer do
     end)
   end
 
+  defp broadcast_player_results(_pin, _host_snapshot), do: :ok
+
   defp precompute_finished_misses(history) do
     scored_entries =
       Enum.filter(history, fn entry ->
@@ -655,8 +657,6 @@ defmodule QuizworldRealtime.GameServer do
 
     {scored_qids, correct_by_player}
   end
-
-  defp broadcast_player_results(_pin, _host_snapshot), do: :ok
 
   defp persist_snapshot(game, opts \\ []) do
     persist_only(game)
