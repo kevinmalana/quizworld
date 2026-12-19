@@ -1,9 +1,10 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { SubjectIcon } from "@/components/shared/subject-icon";
+import { TopicPrint } from "@/components/shared/topic-print";
 import { notFound, redirect } from "next/navigation";
 import { createClient } from "@/utils/supabase/server";
 import { CATEGORY_EMOJIS } from "@/lib/shared";
+import { playCountTitle } from "@/lib/catalog-metrics";
 import { QuizDetailShareButton } from "./QuizDetailShareButton";
 import { QuizToPresentationButton } from "./QuizToPresentationButton";
 
@@ -147,32 +148,30 @@ export default async function QuizDetailPage({ params }: PageProps) {
         // '<' so quiz content cannot terminate the element; JSON.parse restores it.
         dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd).replace(/</g, "\\u003c") }}
       />
-      {/* Back link */}
-      <Link
-        href="/explore"
-        className="text-muted"
-        style={{ display: "inline-flex", alignItems: "center", gap: "0.25rem", marginBottom: "1.5rem", textDecoration: "none", fontSize: "0.875rem" }}
-      >
-        ← Back to Explore
-      </Link>
-
+      <div className="quiz-detail-nav">
+        <Link href="/explore">← Back to Explore</Link>
+        <QuizDetailShareButton quizUrl={quizUrl} quizTitle={quiz.title as string} />
+      </div>
       <div className="quiz-detail-layout">
-      {/* Header card */}
-      <div className="card quiz-detail-overview">
-        <div className="quiz-detail-masthead">
-          <SubjectIcon category={quiz.category as string} size="lg" />
-
-          {/* Title + meta */}
-          <div className="quiz-detail-summary">
-            <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap", marginBottom: "0.5rem" }}>
-              <span className="tag explore-quiz-category">{quiz.category as string}</span>
-            </div>
-            <h1 className="font-display quiz-detail-title">
-              {quiz.title as string}
-            </h1>
-
-            {/* Creator */}
-            <div className="explore-quiz-creator" style={{ marginTop: "0.5rem" }}>
+        <div className="quiz-detail-overview">
+          <div className="print-cover">
+            <TopicPrint category={quiz.category} title={quiz.title} id={quiz.id} priority />
+          </div>
+          <p className="print-category">{quiz.category && `${quiz.category} · `}{questions.length} question{questions.length !== 1 ? "s" : ""}</p>
+          <h1 className="font-display quiz-detail-title">{quiz.title as string}</h1>
+          <nav className="quiz-modes" aria-label="Choose how to play">
+            <Link href={`/host?quiz=${quiz.id}`} className="quiz-mode quiz-mode--host">
+              <span>Host Game</span><small>Share a PIN and play together</small>
+            </Link>
+            <Link href={`/solo/${quiz.id}`} className="quiz-mode">
+              <span>Play Solo</span><small>Against the clock</small>
+            </Link>
+            <Link href={`/study/${quiz.id}`} className="quiz-mode">
+              <span>Study Mode</span><small>At your own pace</small>
+            </Link>
+          </nav>
+          <div className="quiz-detail-byline">
+            <div className="explore-quiz-creator">
               {creatorAvatar.startsWith('http') ? (
                 <img src={creatorAvatar} alt={creatorName} className="explore-quiz-creator-avatar" style={{ width: 28, height: 28, borderRadius: '50%', objectFit: 'cover', flexShrink: 0 }} />
               ) : (
@@ -193,45 +192,16 @@ export default async function QuizDetailPage({ params }: PageProps) {
                 </span>
                 {creatorLevel !== null && (
                   <span className="explore-quiz-creator-level" title={creatorLevelTitle ?? undefined}>
-                    ⭐ Lv {creatorLevel}{creatorLevelTitle ? ` · ${creatorLevelTitle}` : ""}
+                    Lv {creatorLevel}{creatorLevelTitle ? ` · ${creatorLevelTitle}` : ""}
                   </span>
                 )}
               </div>
             </div>
+            <span title={playCountTitle(quiz.plays ?? 0)}>{(quiz.plays ?? 0).toLocaleString()} play{quiz.plays !== 1 ? "s" : ""}</span>
+            {createdDate && <span>Added {createdDate}</span>}
           </div>
-
-          {/* Share button (client component) */}
-          <QuizDetailShareButton quizUrl={quizUrl} quizTitle={quiz.title as string} />
-        </div>
-
-        {/* Stats row */}
-        <ul className="quiz-detail-stats" aria-label="Quiz details">
-          <li><strong>{questions.length}</strong> question{questions.length !== 1 ? "s" : ""}</li>
-          <li><strong>{((quiz.plays as number) ?? 0).toLocaleString()}</strong> play{(quiz.plays as number) !== 1 ? "s" : ""}</li>
-          {createdDate && <li>Added <strong>{createdDate}</strong></li>}
-        </ul>
-
-        <p className="eyebrow quiz-detail-choose">Choose how to play</p>
-        {/* Play modes */}
-        <div className="quiz-modes">
-          <Link href={`/host?quiz=${quiz.id}`} className="quiz-mode quiz-mode--host">
-            <span className="quiz-mode-name">Host Game</span>
-            <span className="quiz-mode-desc">Everyone joins with a PIN on their own phone.</span>
-          </Link>
-          <Link href={`/solo/${quiz.id}`} className="quiz-mode quiz-mode--solo">
-            <span className="quiz-mode-name">Play Solo</span>
-            <span className="quiz-mode-desc">Beat the clock and build a streak.</span>
-          </Link>
-          <Link href={`/study/${quiz.id}`} className="quiz-mode quiz-mode--study">
-            <span className="quiz-mode-name">Study Mode</span>
-            <span className="quiz-mode-desc">Flip cards at your own pace.</span>
-          </Link>
-        </div>
-        <div className="quiz-detail-extra">
           <QuizToPresentationButton quizId={quiz.id as string} />
         </div>
-      </div>
-
       {/* Question preview */}
       {previewQuestions.length > 0 && (
         <div className="quiz-detail-preview">
@@ -255,15 +225,6 @@ export default async function QuizDetailPage({ params }: PageProps) {
         </div>
       )}
 
-      </div>
-      {/* Bottom nav */}
-      <div style={{ display: "flex", gap: "1rem", justifyContent: "center", flexWrap: "wrap" }}>
-        <Link href="/explore" className="btn btn-secondary">
-          ← Back to Explore
-        </Link>
-        <Link href={`/host?quiz=${quiz.id}`} className="btn btn-primary">
-          Host this quiz
-        </Link>
       </div>
     </div>
   );

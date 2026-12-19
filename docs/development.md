@@ -7,11 +7,11 @@ Read the [domain context](../CONTEXT.md) before changing behavior and [product c
 - `app/globals.css`: foundation tokens (including the four `--play-*` answer colors), reset, existing cross-product utilities and global navigation/account controls.
 - `styles/primitives.css`: named small shared typography/form/navigation primitives.
 - `app/layout.tsx` loads the route styles: `styles/home.css` for Home, `styles/explore.css` for Explore and quiz detail, `styles/game.css` for live games, and `styles/solo.css` for timed Solo Play.
-- `components/shared/subject-icon.tsx`: shared subject icons for discovery and quiz detail, with tones defined in `styles/explore.css`. Home has its own topic icon map.
-- `components/game/AnswerShape.tsx`: shared answer cues for live, solo and the home demo. `components/game/CountdownRing.tsx` is shared by live and solo; Home has its own decorative timer.
+- `components/shared/subject-icon.tsx`: shared subject icons for discovery and quiz detail, with tones defined in `styles/explore.css`. `components/shared/topic-print.tsx` selects local artwork from `public/prints/` and falls back to the icon. Home links six illustrated topics.
+- `components/game/AnswerShape.tsx`: shared answer cues for live and solo. `components/game/CountdownRing.tsx` is shared by live and solo. The home sample is untimed.
 - `components/game/PlayerIdentityForm.tsx`: controlled, accessible identity form. It owns no auth or join request.
 - `components/game/PlayerAnswerGrid.tsx`: selected/sending/acknowledged state and accessible answer targets. The live route supplies authoritative own-answer evidence and drives reveal feedback (right/wrong glow and header `+points`); selection alone is not acknowledgement.
-- `components/game/RoundPreview.tsx`: a local sample round with its own motion controls, completely separate from multiplayer state.
+- `components/game/RoundPreview.tsx`: a local picture question with answer feedback and replay, completely separate from multiplayer state.
 - `components/game/WaitingLobbyPanel.tsx` and `components/game/GameFinishedPanel.tsx`: render the lobby, result banner and centered podium from supplied state. They do not create players, allocate teams, persist scores or mutate engine state.
 - `app/game/[pin]/page.tsx`: Phoenix-only route orchestration; unsupported legacy-engine configuration still refuses explicitly. Shared transport/error/storage seams do not move game rules or scoring into React. `app/solo/[id]/page.tsx` owns the separate Solo Play timer and scoring; shared presentation components own neither set of rules.
 
@@ -74,7 +74,7 @@ This setup uses real Supabase auth/quiz reads; it is not an offline database emu
 
 ## Visual, accessibility and performance receipts
 
-Capture and inspect actual home/library/detail/host/join/lobby/question/locked/reveal/results screens, including the solo stage when affected. Enumerate viewport results in a machine-readable file, assert expected count, and inspect screenshots—not only `scrollWidth`. Test 320/360/390/768/1440 CSS px, keyboard and 200% CSS zoom plus narrow reflow. Label CSS zoom honestly rather than claiming a physical-device/browser-menu test. Exercise all three consent-banner actions at 320px and at zoom: essential only, explicit adult opt-in, and not now. Check each label fits and each button works. The adult opt-in label currently wraps poorly in the narrow column at 320px; that is open, even if fixture consent tests pass.
+Capture and inspect actual home/library/detail/host/join/lobby/question/locked/reveal/results screens, including the solo stage when affected. Enumerate viewport results in a machine-readable file, assert expected count, and inspect screenshots—not only `scrollWidth`. Test 320/360/390/768/1440 CSS px, keyboard and 200% CSS zoom plus narrow reflow. Label CSS zoom honestly rather than claiming a physical-device/browser-menu test. Exercise all three analytics actions: reject, explicit adult opt-in and close. `e2e/analytics-consent.spec.ts` checks button fit, storage, keyboard focus and stubbed requests at 320px and at 640px with 200% CSS zoom. Closing the initial prompt denies analytics; closing preferences later preserves the existing choice.
 
 Use reduced motion to confirm zero running decorative animations, and a normal-motion capture before/after the interactive phase change. Run automated contrast/name checks plus manual focus/contrast checks on the **actual dark question stage**; a token-pair table alone is not a WCAG certification.
 

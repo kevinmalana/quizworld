@@ -2175,24 +2175,27 @@ a[href] {
   align-items: center;
 }
 
+.cookie-settings { padding: .5rem; text-align: center; }
 .cookie-notice {
   width: min(720px, calc(100% - 2rem));
   margin: 1rem auto;
-  padding: 0.75rem 1rem;
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-  flex-wrap: wrap;
+  padding: .75rem 1rem 1rem;
   background: var(--surface);
+  color: var(--ink);
   border: 1px solid var(--line);
   border-radius: var(--radius-xl);
-  box-shadow: var(--shadow-sm);
 }
-
-.cookie-notice__icon { font-size: 1.25rem; }
-.cookie-notice__text { flex: 1; min-width: 220px; color: var(--muted); font-size: 0.8125rem; line-height: 1.5; }
-.cookie-notice__text a { color: var(--accent); font-weight: 700; }
-.cookie-notice__dismiss { border: 1px solid var(--line); background: transparent; color: var(--muted); cursor: pointer; }
+.cookie-notice__header { display: flex; align-items: center; justify-content: space-between; gap: .5rem; margin-bottom: .4rem; }
+.cookie-notice__header h2 { font-size: 1.125rem; line-height: 1.15; font-weight: 750; overflow-wrap: anywhere; }
+.cookie-notice__dismiss { flex: none; width: 44px; height: 44px; border-radius: var(--radius-sm); background: var(--bg-subtle); border: 1px solid var(--line); color: inherit; cursor: pointer; }
+.cookie-notice__text { color: var(--ink-secondary); font-size: .9rem; line-height: 1.5; }
+.cookie-notice__policy { font-size: .875rem; font-weight: 700; text-decoration: underline; text-underline-offset: .2em; }
+.cookie-notice__choices {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  gap: .625rem;
+}
+.cookie-notice__choices .btn { min-height: 48px; white-space: normal; overflow-wrap: anywhere; text-wrap: balance; line-height: 1.3; font-size: .875rem; padding-inline: .5rem; }
 
 .login-forgot-btn {
   width: 100%;
@@ -2215,9 +2218,6 @@ a[href] {
 
 @media (max-width: 480px) {
   .social-signin-callout { align-items: stretch; flex-direction: column; }
-  .cookie-notice { display: grid; grid-template-columns: minmax(0,1fr) 44px; gap: .5rem; }
-  .cookie-notice__icon { display: none; }
-  .cookie-notice__text { grid-column: 1 / -1; min-width: 0; }
   .social-signin-callout .btn { width: 100%; text-align: center; }
 }
 

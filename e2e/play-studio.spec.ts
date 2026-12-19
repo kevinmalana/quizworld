@@ -27,12 +27,26 @@ test('entry distinguishes game PIN from presentation codes without hiding join o
   await page.getByRole('button',{name:'Enter Game',exact:true}).click(); await expect(page).toHaveURL(/\/join\?pin=ABC123$/);
 });
 
-test('round illustration explains a phase through real controls without claiming a live room', async ({page}) => {
- await page.goto('/');
- const reveal=page.getByRole('button',{name:'3. Reveal',exact:true}); await reveal.click();
- await expect(reveal).toHaveAttribute('aria-pressed','true');
- await expect(page.locator('.round-preview')).toHaveAttribute('data-phase','reveal');
- await expect(page.getByRole('status').filter({hasText:'See the answer. See where you stand.'})).toBeVisible();
+test('a picture round gives feedback and replays without joining or losing the PIN', async ({page}) => {
+  await page.setViewportSize({width:375,height:667});
+  await page.emulateMedia({reducedMotion:'reduce'});
+  await page.addInitScript(() => localStorage.setItem('qw_analytics_consent_v1','denied'));
+  await page.goto('/', {waitUntil:'networkidle'});
+  const pin = page.getByRole('textbox',{name:'Game PIN',exact:true});
+  await pin.fill('123456');
+  const sample = page.getByRole('region', {name:'Picture round'});
+  await expect(sample).toBeInViewport({ratio:1});
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
+  await expect(sample.getByRole('button',{name:'China'})).toBeInViewport({ratio:1});
+  await sample.getByRole('button',{name:'China'}).click();
+  await expect(sample.getByRole('status')).toContainText('Not quite');
+  await expect(sample.getByRole('status')).toContainText('Japan');
+  await expect(sample.getByRole('button',{name:'Try again'})).toBeInViewport({ratio:1});
+  await sample.getByRole('button',{name:'Try again'}).click();
+  await sample.getByRole('button',{name:'Japan'}).press('Enter');
+  await expect(sample.getByRole('status')).toContainText('Correct');
+  await expect(pin).toHaveValue('123456');
+  await expect(page).toHaveURL('/');
 });
 
 test('analytics preferences fit a phone and retain an explicit rejection', async ({page})=>{

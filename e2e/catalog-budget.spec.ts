@@ -22,6 +22,15 @@ test('mobile library reaches real content before 700px with the counter disclosu
   await expect(note).toContainText('not verified completions');
 });
 
+test('a complete quiz and its actions fit a short phone', async ({page}) => {
+  await page.setViewportSize({width:375,height:667});
+  await page.goto('/explore', {waitUntil:'networkidle'});
+  const card = page.locator('.explore-quiz-card').first();
+  await expect(card).toBeInViewport({ratio:1});
+  await expect(card.locator('img.topic-print')).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
+});
+
 for (const width of [390, 1440]) {
   test(`reselecting Explore keeps the current history entry at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 844 });
