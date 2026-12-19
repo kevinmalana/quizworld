@@ -50,145 +50,261 @@ defmodule QuizworldRealtime.Game do
     }
   end
 
-  def snapshot(%__MODULE__{} = game), do: snapshot(game, :host)
+  def snapshot(%__MODULE__{} = game), do: snapshot(game, :host, [])
 
-  def snapshot(%__MODULE__{} = game, role) do
+  def snapshot(%__MODULE__{} = game, role), do: snapshot(game, role, [])
+
+  def snapshot(%__MODULE__{} = game, role, opts) when is_list(opts) do
+    cache = Keyword.get(opts, :round_cache)
     current_question = current_question(game)
     current_question_id = if current_question, do: current_question["id"], else: nil
     current_answers = Map.get(game.answers, current_question_id, %{})
 
-    players =
-      game.players
-      |> Map.values()
-      |> Enum.map(&Map.drop(&1, [:player_token]))
-      |> Enum.sort_by(& &1.joined_at, fn left, right ->
-        DateTime.compare(left, right) != :gt
-      end)
+    players = if cache, do: cache.players, else: sorted_public_players(game.players)
+    quiz_meta = if cache, do: cache.quiz_meta, else: build_quiz_meta(game)
 
-    question_with_counts =
-      if current_question do
-        %{
-          public_question(current_question, game.status)
-          | "answers" =>
-              Enum.map(current_question["answers"], fn answer ->
-                count =
-                  current_answers
-                  |> Map.values()
-                  |> Enum.count(&(&1.answer_id == answer["id"]))
+    ready_player_ids = if cache, do: cache.ready_player_ids, else: sorted_ready_player_ids(game)
 
-                answer
-                |> public_answer(game.status)
-                |> Map.put("count", count)
-              end)
-        }
-      else
-        nil
-      end
+    eliminated = if cache, do: cache.eliminated, else: MapSet.to_list(game.eliminated)
+    scored_questions = if cache, do: cache.scored_questions, else: scored_questions(game)
 
-    # Build question history for host analytics
-    question_history =
-      game.questions
-      |> Enum.with_index()
-      |> Enum.filter(fn {_q, idx} ->
-        idx < game.current_question_index or
-          (game.status == "finished" and idx == game.current_question_index)
-      end)
-      |> Enum.map(fn {question, idx} ->
-        question_answers = Map.get(game.answers, question["id"], %{})
-        correct_answer = Enum.find(question["answers"] || [], &Map.get(&1, "is_correct", false))
+    scored_question_count =
+      if cache, do: cache.scored_question_count, else: length(scored_questions)
 
-        %{
-          "index" => idx,
-          "question_type" => question["question_type"],
-          "text" => question["text"],
-          "correct_answer_id" => if(correct_answer, do: correct_answer["id"], else: nil),
-          "correct_answer_text" => if(correct_answer, do: correct_answer["text"], else: nil),
-          "time_limit" => question["time_limit"],
-          "points" => question["points"],
-          "responses" =>
-            question_answers
-            |> Enum.map(fn {pid, row} ->
-              player = Map.get(game.players, pid)
+    include_option_counts? = game.status != "active" or host_role?(role)
 
-              %{
-                "player_id" => pid,
-                "nickname" => if(player, do: player.nickname, else: "Unknown"),
-                "avatar" => if(player, do: Map.get(player, :avatar), else: nil),
-                "answer_id" => row.answer_id,
-                "is_correct" => row.is_correct,
-                "points_awarded" => row.points_awarded,
-                "response_time_ms" => row.response_time_ms
-              }
-            end)
-        }
-      end)
+    projected_question =
+      project_current_question(
+        current_question,
+        current_answers,
+        game.status,
+        include_option_counts?
+      )
 
-    scored_questions =
-      game.questions
-      |> Enum.with_index()
-      |> Enum.filter(fn {question, idx} ->
-        question["question_type"] != "poll" and
-          (idx < game.current_question_index or
-             (game.status in ["reveal", "finished"] and idx == game.current_question_index))
-      end)
-
-    correct_counts =
-      Map.new(game.players, fn {pid, _player} ->
-        count =
-          Enum.count(scored_questions, fn {question, _idx} ->
-            get_in(game.answers, [question["id"], pid, :is_correct]) == true
-          end)
-
-        {pid, count}
-      end)
-
-    host_snapshot = %{
+    base = %{
       game_instance_id: game.instance_id,
-      correct_counts: correct_counts,
-      scored_question_count: length(scored_questions),
+      scored_question_count: scored_question_count,
       pin: game.pin,
       quiz_id: game.quiz_id,
       category: game.category,
       game_mode: game.game_mode || "classic",
-      quiz: %{
-        id: game.quiz_id,
-        category: game.category,
-        questions:
-          Enum.map(game.questions, fn question ->
-            %{
-              "id" => question["id"],
-              "order_index" => question["order_index"]
-            }
-          end)
-      },
+      quiz: quiz_meta,
       status: game.status,
       current_question_index: game.current_question_index,
       question_started_at: game.question_started_at,
       created_at: game.created_at,
       updated_at: game.updated_at,
       players: players,
-      current_question: question_with_counts,
-      current_answers:
-        current_answers
-        |> Map.values()
-        |> Enum.map(
-          &Map.take(&1, [:player_id, :answer_id, :response_time_ms, :is_correct, :points_awarded])
-        ),
-      ready_player_ids:
-        game
-        |> Map.get(:ready_player_ids, MapSet.new())
-        |> MapSet.to_list()
-        |> Enum.sort(),
-      question_history: question_history,
+      current_question: projected_question,
+      ready_player_ids: ready_player_ids,
       # Survival mode
-      eliminated: MapSet.to_list(game.eliminated),
+      eliminated: eliminated,
       alive_count: map_size(game.players) - MapSet.size(game.eliminated),
       # Team Battle mode
       teams: game.teams,
       team_assignments: game.team_assignments
     }
 
-    shape_snapshot(host_snapshot, role)
+    attach_role_fields(base, game, role, current_answers, scored_questions, cache)
+  end
+
+  def round_cache(%__MODULE__{} = game) do
+    scored = scored_questions(game)
+
+    %{
+      players: sorted_public_players(game.players),
+      quiz_meta: build_quiz_meta(game),
+      ready_player_ids: sorted_ready_player_ids(game),
+      eliminated: MapSet.to_list(game.eliminated),
+      scored_questions: scored,
+      scored_question_count: length(scored),
+      question_history: build_question_history(game),
+      correct_counts: build_all_correct_counts(game, scored)
+    }
+  end
+
+  defp host_role?(role), do: role in [:host, :host_player]
+
+  defp sorted_public_players(players) do
+    players
+    |> Map.values()
+    |> Enum.map(&Map.drop(&1, [:player_token]))
+    |> Enum.sort_by(& &1.joined_at, fn left, right ->
+      DateTime.compare(left, right) != :gt
+    end)
+  end
+
+  defp build_quiz_meta(game) do
+    %{
+      id: game.quiz_id,
+      category: game.category,
+      questions:
+        Enum.map(game.questions, fn question ->
+          %{
+            "id" => question["id"],
+            "order_index" => question["order_index"]
+          }
+        end)
+    }
+  end
+
+  defp sorted_ready_player_ids(game) do
+    game
+    |> Map.get(:ready_player_ids, MapSet.new())
+    |> MapSet.to_list()
+    |> Enum.sort()
+  end
+
+  defp project_current_question(nil, _current_answers, _status, _include_counts?), do: nil
+
+  defp project_current_question(question, _current_answers, status, false) do
+    public_question(question, status)
+  end
+
+  defp project_current_question(question, current_answers, status, true) do
+    counts_by_answer =
+      current_answers
+      |> Map.values()
+      |> Enum.frequencies_by(& &1.answer_id)
+
+    %{
+      public_question(question, status)
+      | "answers" =>
+          Enum.map(question["answers"], fn answer ->
+            answer
+            |> public_answer(status)
+            |> Map.put("count", Map.get(counts_by_answer, answer["id"], 0))
+          end)
+    }
+  end
+
+  defp scored_questions(game) do
+    game.questions
+    |> Enum.with_index()
+    |> Enum.filter(fn {question, idx} ->
+      question["question_type"] != "poll" and
+        (idx < game.current_question_index or
+           (game.status in ["reveal", "finished"] and idx == game.current_question_index))
+    end)
+  end
+
+  defp build_question_history(game) do
+    game.questions
+    |> Enum.with_index()
+    |> Enum.filter(fn {_q, idx} ->
+      idx < game.current_question_index or
+        (game.status == "finished" and idx == game.current_question_index)
+    end)
+    |> Enum.map(fn {question, idx} ->
+      question_answers = Map.get(game.answers, question["id"], %{})
+      correct_answer = Enum.find(question["answers"] || [], &Map.get(&1, "is_correct", false))
+
+      %{
+        "index" => idx,
+        "question_type" => question["question_type"],
+        "text" => question["text"],
+        "correct_answer_id" => if(correct_answer, do: correct_answer["id"], else: nil),
+        "correct_answer_text" => if(correct_answer, do: correct_answer["text"], else: nil),
+        "time_limit" => question["time_limit"],
+        "points" => question["points"],
+        "responses" =>
+          Enum.map(question_answers, fn {pid, row} ->
+            player = Map.get(game.players, pid)
+
+            %{
+              "player_id" => pid,
+              "nickname" => if(player, do: player.nickname, else: "Unknown"),
+              "avatar" => if(player, do: Map.get(player, :avatar), else: nil),
+              "answer_id" => row.answer_id,
+              "is_correct" => row.is_correct,
+              "points_awarded" => row.points_awarded,
+              "response_time_ms" => row.response_time_ms
+            }
+          end)
+      }
+    end)
+  end
+
+  defp build_all_correct_counts(game, scored_questions) do
+    initial = Map.new(game.players, fn {pid, _player} -> {pid, 0} end)
+
+    Enum.reduce(scored_questions, initial, fn {question, _idx}, acc ->
+      question_answers = Map.get(game.answers, question["id"], %{})
+
+      Enum.reduce(question_answers, acc, fn {pid, row}, inner_acc ->
+        if row.is_correct == true and Map.has_key?(inner_acc, pid) do
+          Map.update!(inner_acc, pid, &(&1 + 1))
+        else
+          inner_acc
+        end
+      end)
+    end)
+  end
+
+  defp attach_role_fields(base, game, role, current_answers, scored_questions, cache)
+       when role in [:host, :host_player] do
+    question_history = if cache, do: cache.question_history, else: build_question_history(game)
+
+    correct_counts =
+      if cache, do: cache.correct_counts, else: build_all_correct_counts(game, scored_questions)
+
+    projected_answers =
+      current_answers
+      |> Map.values()
+      |> Enum.map(
+        &Map.take(&1, [:player_id, :answer_id, :response_time_ms, :is_correct, :points_awarded])
+      )
+
+    base
+    |> Map.put(:correct_counts, correct_counts)
+    |> Map.put(:current_answers, projected_answers)
+    |> Map.put(:question_history, question_history)
+  end
+
+  defp attach_role_fields(
+         base,
+         game,
+         {:player, player_id},
+         current_answers,
+         scored_questions,
+         cache
+       ) do
+    own_answers =
+      case Map.get(current_answers, player_id) do
+        nil ->
+          []
+
+        row ->
+          row
+          |> Map.take([:player_id, :answer_id, :response_time_ms, :is_correct, :points_awarded])
+          |> shape_player_answer(game.status)
+          |> List.wrap()
+      end
+
+    player_correct_counts =
+      cond do
+        cache ->
+          Map.take(cache.correct_counts, [player_id])
+
+        Map.has_key?(game.players, player_id) ->
+          count =
+            Enum.count(scored_questions, fn {question, _idx} ->
+              get_in(game.answers, [question["id"], player_id, :is_correct]) == true
+            end)
+
+          %{player_id => count}
+
+        true ->
+          %{}
+      end
+
+    base
+    |> Map.put(:current_answers, own_answers)
+    |> Map.put(:correct_counts, player_correct_counts)
+  end
+
+  defp attach_role_fields(base, _game, _public, _current_answers, _scored_questions, _cache) do
+    base
   end
 
   def snapshot_for_role(host_snapshot, role) when is_map(host_snapshot) do
