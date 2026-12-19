@@ -2,6 +2,7 @@ defmodule QuizworldRealtime.GameServer do
   use GenServer, restart: :transient
   require Logger
 
+  alias QuizworldRealtime.BotToken
   alias QuizworldRealtime.Game
   alias QuizworldRealtime.Games
   alias QuizworldRealtime.GameStore
@@ -26,6 +27,18 @@ defmodule QuizworldRealtime.GameServer do
 
   def host_token(pin), do: GenServer.call(via(pin), :host_token, 1_000)
   def join_player(pin, player), do: GenServer.call(via(pin), {:join_player, player}, 3_000)
+
+  def join_bot(pin, expected_instance_id, bot_attrs),
+    do: GenServer.call(via(pin), {:join_bot, expected_instance_id, bot_attrs}, 3_000)
+
+  def cohost_snapshot(pin), do: GenServer.call(via(pin), :cohost_snapshot, 3_000)
+
+  def mint_bot_invite(pin, host_token, attrs),
+    do: GenServer.call(via(pin), {:mint_bot_invite, host_token, attrs}, 3_000)
+
+  def extend_reveal(pin, host_token),
+    do: GenServer.call(via(pin), {:extend_reveal, host_token}, 3_000)
+
   def start_game(pin, host_token), do: GenServer.call(via(pin), {:start_game, host_token}, 5_000)
 
   def reconnect_player(pin, player_id, player_token),
@@ -129,6 +142,50 @@ defmodule QuizworldRealtime.GameServer do
 
   def handle_call({:join_player, player}, _from, game) do
     reply_with_transition(Game.join_player(game, player), game)
+  end
+
+  def handle_call({:join_bot, expected_instance_id, bot_attrs}, _from, game) do
+    if game.instance_id != expected_instance_id do
+      {:reply, {:error, :session_replaced}, game}
+    else
+      reply_with_transition(Game.join_bot(game, bot_attrs), game)
+    end
+  end
+
+  def handle_call(:cohost_snapshot, _from, game) do
+    {:reply, {:ok, Game.cohost_snapshot(game)}, game}
+  end
+
+  def handle_call({:mint_bot_invite, host_token, attrs}, _from, game) do
+    role = Map.get(attrs, "role", "bot_player")
+    policy = Map.get(game, :room_policy, "no_bots")
+
+    cond do
+      host_token != game.host_token ->
+        {:reply, {:error, :not_host}, game}
+
+      role not in ["bot_player", "co_host"] ->
+        {:reply, {:error, :invalid_bot_role}, game}
+
+      role == "bot_player" and policy == "no_bots" ->
+        {:reply, {:error, :bots_not_allowed}, game}
+
+      true ->
+        token =
+          BotToken.sign(%{
+            pin: game.pin,
+            game_instance_id: game.instance_id,
+            role: role,
+            label: Map.get(attrs, "label"),
+            model: Map.get(attrs, "model")
+          })
+
+        {:reply, {:ok, %{bot_token: token, role: role, game_instance_id: game.instance_id}}, game}
+    end
+  end
+
+  def handle_call({:extend_reveal, host_token}, _from, game) do
+    reply_with_transition(Game.extend_reveal(game, host_token), game)
   end
 
   def handle_call({:start_game, host_token}, _from, game) do
@@ -415,6 +472,14 @@ defmodule QuizworldRealtime.GameServer do
       {:host_session_updated, host_snapshot}
     )
 
+    if scope != :host do
+      Phoenix.PubSub.broadcast(
+        QuizworldRealtime.PubSub,
+        Games.cohost_topic(game.pin),
+        {:cohost_session_updated, Game.cohost_snapshot(game)}
+      )
+    end
+
     broadcast_player_results(game.pin, host_snapshot)
   end
 
@@ -433,6 +498,12 @@ defmodule QuizworldRealtime.GameServer do
       QuizworldRealtime.PubSub,
       Games.host_topic(next_game.pin),
       {:host_session_updated, host_snapshot}
+    )
+
+    Phoenix.PubSub.broadcast(
+      QuizworldRealtime.PubSub,
+      Games.cohost_topic(next_game.pin),
+      {:cohost_session_updated, Game.cohost_snapshot(next_game)}
     )
 
     broadcast_player_results(next_game.pin, host_snapshot)

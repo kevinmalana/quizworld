@@ -34,6 +34,22 @@ defmodule QuizworldRealtime.Games do
     transition(pin, fn pid -> GameServer.join_player(pid, player) end)
   end
 
+  def join_bot(pin, expected_instance_id, bot_attrs) do
+    transition(pin, fn pid -> GameServer.join_bot(pid, expected_instance_id, bot_attrs) end)
+  end
+
+  def cohost_snapshot(pin) do
+    call_or_restore(pin, fn pid -> GameServer.cohost_snapshot(pid) end)
+  end
+
+  def mint_bot_invite(pin, host_token, attrs) do
+    call_or_restore(pin, fn pid -> GameServer.mint_bot_invite(pid, host_token, attrs) end)
+  end
+
+  def extend_reveal(pin, host_token) do
+    transition(pin, fn pid -> GameServer.extend_reveal(pid, host_token) end)
+  end
+
   def start_game(pin, host_token) do
     transition(pin, fn pid -> GameServer.start_game(pid, host_token) end)
   end
@@ -115,6 +131,7 @@ defmodule QuizworldRealtime.Games do
   end
 
   def host_topic(pin), do: topic(pin) <> ":host"
+  def cohost_topic(pin), do: topic(pin) <> ":cohost"
 
   def player_topic(pin, player_id) do
     sanitized_player_id =

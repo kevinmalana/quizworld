@@ -21,6 +21,11 @@ defmodule QuizworldRealtimeWeb.Endpoint do
     longpoll: false
   )
 
+  socket("/bot_socket", QuizworldRealtimeWeb.BotSocket,
+    websocket: true,
+    longpoll: false
+  )
+
   plug(Plug.RequestId)
   plug(Plug.Telemetry, event_prefix: [:phoenix, :endpoint])
 

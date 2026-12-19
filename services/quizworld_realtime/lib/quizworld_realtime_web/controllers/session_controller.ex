@@ -18,6 +18,8 @@ defmodule QuizworldRealtimeWeb.SessionController do
           with {:ok, quiz_attrs} <- quiz_loader.load_for_host(params["quiz_id"], user_id) do
             attrs = Map.put(quiz_attrs, "host_id", user_id)
             attrs = Map.put(attrs, "game_mode", params["game_mode"])
+            attrs = Map.put(attrs, "room_policy", params["room_policy"])
+            attrs = Map.put(attrs, "max_bots", params["max_bots"])
             attrs = Map.put(attrs, "host_player", params["host_player"])
 
             case Games.create_session(attrs) do
@@ -154,6 +156,30 @@ defmodule QuizworldRealtimeWeb.SessionController do
     conn |> put_status(:unprocessable_entity) |> json(%{error: "host_token is required"})
   end
 
+  def extend_reveal(conn, %{"pin" => pin, "host_token" => host_token}) do
+    transition(conn, Games.extend_reveal(pin, host_token))
+  end
+
+  def extend_reveal(conn, _params) do
+    conn |> put_status(:unprocessable_entity) |> json(%{error: "host_token is required"})
+  end
+
+  def invite_bot(conn, %{"pin" => pin, "host_token" => host_token} = params) do
+    case Games.mint_bot_invite(pin, host_token, params) do
+      {:ok, invite} ->
+        conn |> put_status(:created) |> json(invite)
+
+      {:error, reason} ->
+        conn
+        |> put_status(:unprocessable_entity)
+        |> json(%{error: format_error(reason), reason: reason})
+    end
+  end
+
+  def invite_bot(conn, _params) do
+    conn |> put_status(:unprocessable_entity) |> json(%{error: "host_token is required"})
+  end
+
   def advance(conn, %{"pin" => pin, "host_token" => host_token}) do
     transition(conn, Games.advance(pin, host_token))
   end
@@ -210,6 +236,11 @@ defmodule QuizworldRealtimeWeb.SessionController do
   defp format_error(:answer_window_closed), do: "Answer window has closed."
   defp format_error(:already_answered), do: "Your answer is already locked in."
   defp format_error(:eliminated), do: "You have been eliminated from this game."
+  defp format_error(:bots_not_allowed), do: "This room is Standard (No Bots)."
+  defp format_error(:bot_limit_reached), do: "Maximum number of AI bots reached for this room."
+  defp format_error(:invalid_bot_role), do: "Bot role must be bot_player or co_host."
+  defp format_error(:extension_limit_reached),
+    do: "Maximum reveal extensions reached for this round."
   defp format_error(:quiz_not_found), do: "Quiz not found."
   defp format_error(:quiz_forbidden), do: "You do not have permission to host this quiz."
   defp format_error(:quiz_unavailable), do: "Quiz data is temporarily unavailable."
