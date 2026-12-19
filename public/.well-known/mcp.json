@@ -1,0 +1,32 @@
+{
+  "name": "quizworld-mcp",
+  "title": "QuizWorld Remote MCP Server",
+  "description": "Connect Claude, ChatGPT, Cursor, or custom AI agents to create private QuizWorld quiz drafts, list decks, generate live host links, and read PII-free class weak spots.",
+  "version": "1.0.0",
+  "protocolVersion": "2025-03-26",
+  "transport": "streamable-http",
+  "endpoint": "https://www.quizworld.xyz/api/mcp",
+  "documentation": "https://www.quizworld.xyz/ai",
+  "llmsTxt": "https://www.quizworld.xyz/llms.txt",
+  "authentication": {
+    "type": "bearer",
+    "tokenPrefix": "qw_pat_",
+    "setupUrl": "https://www.quizworld.xyz/profile?tab=account",
+    "scopes": [
+      "quizzes:read",
+      "quizzes:write",
+      "rooms:host",
+      "reports:read:aggregate"
+    ]
+  },
+  "tools": [
+    "create_quiz_from_source",
+    "list_my_quizzes",
+    "launch_live_room",
+    "get_class_weak_spots"
+  ],
+  "resources": [
+    "quizworld://schemas/quiz-draft",
+    "quizworld://me/quizzes"
+  ]
+}

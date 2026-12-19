@@ -468,6 +468,11 @@
 }
 
 /* MCP API Tokens */
+.profile-link-card--btn {
+  width: 100%;
+  text-align: left;
+  cursor: pointer;
+}
 .profile-token-scopes {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));

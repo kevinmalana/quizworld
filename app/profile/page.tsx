@@ -35,6 +35,7 @@ export default function ProfilePage() {
   const router = useRouter();
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState<Tab>("overview");
+  useEffect(() => { const t = new URLSearchParams(window.location.search).get("tab"); if (t === "account" || t === "edit" || t === "overview") setTab(t); }, []);
   const [stats, setStats] = useState<ProfileStats>({ quizCount: 0, totalPlays: 0, studiedCount: 0, hostedGames: 0, playersReached: 0, bestHostedScore: 0, friendCount: 0, classroomCount: 0 });
   const [displayName, setDisplayName] = useState("");
   const [username, setUsername] = useState("");
@@ -305,13 +306,8 @@ export default function ProfilePage() {
                     <div className="profile-link-desc">See the top players</div>
                   </div>
                 </Link>
-                <Link href="/achievements" className="card profile-link-card">
-                  <span className="profile-link-icon">🏅</span>
-                  <div>
-                    <div className="profile-link-title">Achievements</div>
-                    <div className="profile-link-desc">Earn badges and rewards</div>
-                  </div>
-                </Link>
+                <Link href="/achievements" className="card profile-link-card"><span className="profile-link-icon">🏅</span><div><div className="profile-link-title">Achievements</div><div className="profile-link-desc">Earn badges and rewards</div></div></Link>
+                <button type="button" onClick={() => setTab("account")} className="card profile-link-card profile-link-card--btn"><span className="profile-link-icon">🔌</span><div><div className="profile-link-title">Connect AI (MCP)</div><div className="profile-link-desc">Create scoped API tokens</div></div></button>
               </div>
             </div>
           </div>

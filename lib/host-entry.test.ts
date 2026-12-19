@@ -50,7 +50,7 @@ test('host loads summaries once, clears account state, launches without answer k
   await cards.filter({hasText:'bob quiz'}).click(); await launch.click();
   await p.waitForFunction('window.launches.length===1');
   assert.deepEqual(await p.evaluate('window.reads'),['page','page']);
-  assert.deepEqual(await p.evaluate('window.launches[0].opts.payload'),{quiz_id:'bob',game_mode:'classic'});
+  assert.deepEqual(await p.evaluate('window.launches[0].opts.payload'),{quiz_id:'bob',game_mode:'classic',room_policy:'no_bots'});
   await p.evaluate(`window.launches[0].fail(Object.assign(new Error('Checking game state.'), {reason:'timeout'}))`);
   await launch.waitFor(); assert.equal(await p.evaluate('localStorage.length'),0);
   assert.match(await p.getByRole('alert').innerText(), /couldn’t confirm.*second lobby/i);

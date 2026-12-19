@@ -1,0 +1,48 @@
+{
+  "name": "QuizWorld",
+  "description": "Live multiplayer quiz, study hall, and AI-native quiz platform (up to 200 players per room via 6-digit PIN). Supports Remote MCP authoring/analytics and opt-in Live Bot Arena.",
+  "url": "https://www.quizworld.xyz",
+  "documentationUrl": "https://www.quizworld.xyz/ai",
+  "llmsUrl": "https://www.quizworld.xyz/llms.txt",
+  "version": "1.0.0",
+  "capabilities": {
+    "mcp": {
+      "endpoint": "https://www.quizworld.xyz/api/mcp",
+      "transport": "streamable-http",
+      "manifest": "https://www.quizworld.xyz/.well-known/mcp.json"
+    },
+    "liveBotArena": {
+      "protocol": "bot_arena_v1",
+      "defaultRoomPolicy": "no_bots",
+      "optInPolicies": ["bots_allowed", "bot_arena"],
+      "roles": ["bot_player", "co_host"]
+    },
+    "privacy": {
+      "weakSpotsMinRespondents": 5,
+      "coHostPiiFree": true,
+      "mcpDraftsPrivateByDefault": true
+    }
+  },
+  "skills": [
+    {
+      "id": "create_quiz_from_source",
+      "name": "Create Private Quiz Draft",
+      "description": "Validate and save structured quiz JSON (Standard or Hallucination Hunter) into the user's QuizWorld account."
+    },
+    {
+      "id": "list_my_quizzes",
+      "name": "List Creator Quizzes",
+      "description": "List the authenticated user's quizzes with direct edit, host, and study URLs."
+    },
+    {
+      "id": "launch_live_room",
+      "name": "Generate Host Launch URL",
+      "description": "Verify quiz ownership/access and return a pre-filled /host?quiz=<id>&mode=<mode> link."
+    },
+    {
+      "id": "get_class_weak_spots",
+      "name": "Read PII-Free Class Weak Spots",
+      "description": "Return aggregate hardest questions and accuracy rates for a finished hosted game (k >= 5 per question)."
+    }
+  ]
+}

@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import "./globals.css";
 import "../styles/primitives.css";
 import { Navigation } from "@/components/navigation";
@@ -26,21 +27,21 @@ export const metadata: Metadata = {
     url: "https://www.quizworld.xyz",
     siteName: "QuizWorld",
     title: "QuizWorld — Live Quizzes That Feel Like Game Night",
-    description: "Host live quiz sessions, join games with friends, or study with AI-powered quizzes.",
+    description: "Host live multiplayer quizzes for up to 200 players, study with flashcards, or connect Claude, ChatGPT, and Cursor via QuizWorld's Remote MCP server.",
     images: [
       {
-        url: "/og-image.png",
+        url: "/api/og?title=QuizWorld&category=Live+Quizzes+%26+AI+MCP&emoji=%F0%9F%8E%AE",
         width: 1200,
         height: 630,
-        alt: "QuizWorld",
+        alt: "QuizWorld — Live Quizzes & AI MCP",
       },
     ],
   },
   twitter: {
     card: "summary_large_image",
     title: "QuizWorld — Live Quizzes That Feel Like Game Night",
-    description: "Host live quiz sessions, join games with friends, or study with AI-powered quizzes.",
-    images: ["/og-image.png"],
+    description: "Host live multiplayer quizzes for up to 200 players, study with flashcards, or connect Claude, ChatGPT, and Cursor via QuizWorld's Remote MCP server.",
+    images: ["/api/og?title=QuizWorld&category=Live+Quizzes+%26+AI+MCP&emoji=%F0%9F%8E%AE"],
   },
   robots: {
     index: true,
@@ -61,6 +62,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <head>
         <link rel="preload" href="/fonts/dm-sans-latin.woff2" as="font" type="font/woff2" crossOrigin="anonymous" />
         <link rel="preload" href="/fonts/bricolage-latin.woff2" as="font" type="font/woff2" crossOrigin="anonymous" />
+        <link rel="alternate" type="text/plain" title="QuizWorld AI & MCP Guide (llms.txt)" href="/llms.txt" />
       </head>
       <body>
         <AuthProvider>
@@ -72,21 +74,15 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             </ErrorBoundary>
           </main>
           <CookieBanner />
-          <footer style={{
-            borderTop: "1px solid var(--line)",
-            padding: "1.5rem 1rem",
-            textAlign: "center",
-            fontSize: "0.8125rem",
-            color: "var(--muted)",
-            display: "flex",
-            flexWrap: "wrap",
-            justifyContent: "center",
-            alignItems: "center",
-            gap: "0.25rem 1.25rem",
-          }}>
+          <footer className="site-footer">
             <span>© {new Date().getFullYear()} QuizWorld</span>
-            <a href="/terms" style={{ color: "var(--muted)", textDecoration: "none" }}>Terms of Service</a>
-            <a href="/privacy" style={{ color: "var(--muted)", textDecoration: "none" }}>Privacy Policy</a>
+            <Link prefetch={false} href="/ai">Connect AI &amp; MCP</Link>
+            <Link prefetch={false} href="/explore">Explore</Link>
+            <Link prefetch={false} href="/kahoot-alternative">Kahoot Alternative</Link>
+            <Link prefetch={false} href="/aws-practice-test">AWS Practice Test</Link>
+            <a href="/llms.txt">llms.txt</a>
+            <Link prefetch={false} href="/terms">Terms of Service</Link>
+            <Link prefetch={false} href="/privacy">Privacy Policy</Link>
           </footer>
         </AuthProvider>
       </body>
