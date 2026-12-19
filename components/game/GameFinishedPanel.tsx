@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { GameNotice } from "./GameNotice";
 import { TeamLeaderboard } from "./TeamLeaderboard";
@@ -12,6 +12,7 @@ import { buildScoreShareText } from "@/lib/game/score-sharing";
 import {
   buildBlindSpotsAiPrompt,
   buildStageHighlightShareText,
+  formatMissesQueryParam,
   type MissedQuestionRecord,
 } from "@/lib/game/post-game-study";
 import type { QuestionHistoryEntry } from "@/lib/game/session-normalizers";
@@ -70,15 +71,33 @@ export function GameFinishedPanel({
   const ownResult = currentPlayerId ? leaderboard.find(player => player.id === currentPlayerId) : null;
   const quizId = (session as GameSessionData)?.quiz_id;
   const quizTitle = typeof session?.quiz_title === "string" ? session.quiz_title : null;
+  const quizIsPublic = session?.quiz_is_public === true;
   const [shareCopied, setShareCopied] = useState(false);
   const [blindSpotsCopied, setBlindSpotsCopied] = useState(false);
   const [highlightCopied, setHighlightCopied] = useState(false);
+  const timersRef = useRef<number[]>([]);
 
-  const missedIdsParam = missedQuestions.map((m) => m.questionId).join(",");
+  useEffect(() => {
+    const timers = timersRef.current;
+    return () => {
+      for (const t of timers) window.clearTimeout(t);
+    };
+  }, []);
+
+  function copyWithFeedback(text: string, setFlag: (v: boolean) => void, ms: number) {
+    if (typeof navigator === "undefined" || !navigator.clipboard?.writeText) return;
+    navigator.clipboard.writeText(text).then(() => {
+      setFlag(true);
+      const id = window.setTimeout(() => setFlag(false), ms);
+      timersRef.current.push(id);
+    }).catch(() => {});
+  }
+
+  const missedIdsParam = formatMissesQueryParam(missedQuestions);
   const stageHighlightText = isHost
     ? buildStageHighlightShareText({
         quizTitle,
-        quizUrl: quizId ? `https://www.quizworld.xyz/quiz/${quizId}` : "https://www.quizworld.xyz",
+        quizUrl: quizId && quizIsPublic ? `https://www.quizworld.xyz/quiz/${quizId}` : "https://www.quizworld.xyz",
         gameMode,
         questionHistory,
         playerCount: leaderboard.length,
@@ -88,18 +107,12 @@ export function GameFinishedPanel({
   function handleCopyBlindSpots() {
     const prompt = buildBlindSpotsAiPrompt(quizTitle, missedQuestions);
     if (!prompt) return;
-    navigator.clipboard.writeText(prompt).then(() => {
-      setBlindSpotsCopied(true);
-      setTimeout(() => setBlindSpotsCopied(false), 2500);
-    }).catch(() => {});
+    copyWithFeedback(prompt, setBlindSpotsCopied, 2500);
   }
 
   function handleCopyStageHighlight() {
     if (!stageHighlightText) return;
-    navigator.clipboard.writeText(stageHighlightText).then(() => {
-      setHighlightCopied(true);
-      setTimeout(() => setHighlightCopied(false), 2500);
-    }).catch(() => {});
+    copyWithFeedback(stageHighlightText, setHighlightCopied, 2500);
   }
 
   function handleShareScore() {
@@ -110,10 +123,7 @@ export function GameFinishedPanel({
       teams,
       myTeamId: myTeamId ?? null,
     });
-    navigator.clipboard.writeText(text).then(() => {
-      setShareCopied(true);
-      setTimeout(() => setShareCopied(false), 2000);
-    }).catch(() => {});
+    copyWithFeedback(text, setShareCopied, 2000);
   }
 
   // Survival: winner = last non-eliminated player (highest scorer among alive)

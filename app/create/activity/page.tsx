@@ -36,7 +36,7 @@ export default function CreateActivityPage() {
   const deckNeedsPresentation = source === "deck" && output !== "presentation";
 
   return (
-    <main className={styles.shell}>
+    <div className={styles.shell}>
       <section className={styles.hero} aria-labelledby="create-heading">
         <p className={styles.eyebrow}>Create once. Deliver anywhere.</p>
         <h1 id="create-heading">What do you want to create?</h1>
@@ -80,6 +80,6 @@ export default function CreateActivityPage() {
       >
         Continue with {sources.find((item) => item.id === source)?.title}
       </Link>
-    </main>
+    </div>
   );
 }

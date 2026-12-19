@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import "@/styles/explore.css";
 
 export const metadata: Metadata = {
   title: "Explore Quizzes",

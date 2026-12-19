@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import "@/styles/groups.css";
 
 export const metadata: Metadata = {
   title: "Trivia Groups",

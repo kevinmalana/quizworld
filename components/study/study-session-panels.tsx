@@ -1,60 +1,9 @@
 import { useMemo } from "react";
 import type { CardState, SessionResult, StudyMode, StudyQuestion } from "@/lib/study/types";
 import { calculateStudyXp } from "@/lib/study/session";
+import { calcLevel, getLevelTitle } from "@/lib/study/levels";
 
-// ─── Level system ─────────────────────────────────────────────────────────────
-
-const LEVEL_TITLES: Record<number, string> = {
-  1:  "Curious Learner",
-  2:  "Quiz Starter",
-  3:  "Knowledge Seeker",
-  4:  "Trivia Enthusiast",
-  5:  "Quiz Apprentice",
-  6:  "Study Scout",
-  7:  "Brain Trainer",
-  8:  "Quiz Adept",
-  9:  "Knowledge Builder",
-  10: "Trivia Tactician",
-  11: "Quiz Specialist",
-  12: "Study Champion",
-  13: "Knowledge Expert",
-  14: "Quiz Virtuoso",
-  15: "Master Learner",
-  20: "Quiz Legend",
-  25: "Grand Scholar",
-  30: "Trivia Grandmaster",
-};
-
-export function getLevelTitle(level: number): string {
-  // Find the highest matching threshold
-  const keys = Object.keys(LEVEL_TITLES).map(Number).sort((a, b) => b - a);
-  for (const k of keys) {
-    if (level >= k) return LEVEL_TITLES[k];
-  }
-  return "Curious Learner";
-}
-
-export function calcLevel(totalXp: number) {
-  let level = 1;
-  let xpNeeded = 200;
-  while (totalXp >= xpNeeded) {
-    level++;
-    xpNeeded += level * 200;
-  }
-  const levelStartXp = (level - 1) * level * 100;
-  const levelEndXp   = level * (level + 1) * 100;
-  const xpInLevel    = totalXp - levelStartXp;
-  const xpForLevel   = levelEndXp - levelStartXp;
-  const progress     = Math.min(100, Math.max(0, (xpInLevel / xpForLevel) * 100));
-  return {
-    level,
-    title: getLevelTitle(level),
-    progress,
-    xpInLevel,
-    xpForLevel,
-    xpToNext: levelEndXp - totalXp,
-  };
-}
+export { calcLevel, getLevelTitle };
 
 function MiniXpBar({ totalXp, newXp }: { totalXp: number; newXp: number }) {
   const before = useMemo(() => calcLevel(Math.max(0, totalXp - newXp)), [totalXp, newXp]);
@@ -131,12 +80,14 @@ function ExplanationBox({ question, show }: { question: StudyQuestion; show: boo
 function AnswerGrid({
   question,
   advancing = false,
+  inactive = false,
   stopPropagation = false,
   showCorrect = false,
   onAnswer,
 }: {
   question: StudyQuestion;
   advancing?: boolean;
+  inactive?: boolean;
   stopPropagation?: boolean;
   showCorrect?: boolean;
   onAnswer: (correct: boolean, answerId: string) => void;
@@ -154,7 +105,8 @@ function AnswerGrid({
               if (stopPropagation) e.stopPropagation();
               onAnswer(answer.is_correct, answer.id);
             }}
-            disabled={advancing}
+            disabled={advancing || inactive}
+            tabIndex={inactive ? -1 : undefined}
             className={`study-answer-button${highlight ? " is-correct-reveal" : ""}`}
             style={{
               borderColor: stopPropagation ? s.border : "var(--line)",
@@ -261,22 +213,25 @@ export function FlashcardPanel({
 
       <div className="study-flashcard-perspective">
         <div
-          role={!isBack ? "button" : undefined}
-          aria-label={!isBack ? "Reveal answers" : undefined}
-          aria-disabled={!isBack ? advancing : undefined}
-          tabIndex={!isBack && !advancing ? 0 : -1}
-          onClick={(!isBack && !advancing) ? onFlip : undefined}
-          onKeyDown={(event) => {
-            if (!isBack && !advancing && (event.key === "Enter" || event.key === " ")) {
-              event.preventDefault();
-              onFlip();
-            }
-          }}
           className={`study-flashcard${advancing ? " is-advancing" : ""}`}
           style={{ transform: isBack ? "rotateY(180deg)" : "rotateY(0deg)", cursor: (!isBack && !advancing) ? "pointer" : "default" }}
         >
           {/* Front — question only */}
-          <div className="study-flashcard-face">
+          <div
+            className="study-flashcard-face"
+            role={!isBack ? "button" : undefined}
+            aria-label={!isBack ? "Reveal answers" : undefined}
+            aria-disabled={!isBack ? advancing : undefined}
+            aria-hidden={isBack}
+            tabIndex={!isBack && !advancing ? 0 : -1}
+            onClick={(!isBack && !advancing) ? onFlip : undefined}
+            onKeyDown={(event) => {
+              if (!isBack && !advancing && (event.key === "Enter" || event.key === " ")) {
+                event.preventDefault();
+                onFlip();
+              }
+            }}
+          >
             <div className="card study-flashcard-card study-flashcard-card--front">
               <div className="study-muted study-flashcard-count">Question {currentIndex + 1} of {totalQuestions}</div>
               {question.image_url && (
@@ -288,12 +243,12 @@ export function FlashcardPanel({
           </div>
 
           {/* Back — answer grid + explanation */}
-          <div className="study-flashcard-face study-flashcard-face--back">
+          <div className="study-flashcard-face study-flashcard-face--back" aria-hidden={!isBack}>
             <div className="card study-flashcard-card">
               <div className="study-flashcard-answer-title">
                 {answered ? (lastAnswerCorrect ? "✅ Nice work!" : "❌ Not quite") : "Select the correct answer:"}
               </div>
-              <AnswerGrid question={question} advancing={advancing} stopPropagation onAnswer={onAnswer} />
+              <AnswerGrid question={question} advancing={advancing} inactive={!isBack} stopPropagation onAnswer={onAnswer} />
               {answered && (
                 <ExplanationBox question={question} show />
               )}

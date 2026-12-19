@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { supabase } from "@/lib/supabase/client";
 import { useAuth } from "@/components/supabase-provider";
-import { calcLevel } from "@/components/study/study-session-panels";
+import { calcLevel } from "@/lib/study/levels";
 import { getLeaderboardXp } from "@/lib/leaderboard";
 import "@/styles/social.css";
 import "@/styles/leaderboard.css";

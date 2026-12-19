@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { AIGenerationOptions, AIQuizDraft } from "@/lib/quiz-ai";
 import type { AIQuestionCount } from "@/components/builder/CreateSourceModals";
 import {
@@ -43,6 +43,15 @@ export function ByoAiBridgeBody({
   const [model, setModel] = useState<string>(BYO_DIRECT_PROVIDER_PRESETS[0].model);
   const [apiKey, setApiKey] = useState("");
   const [directLoading, setDirectLoading] = useState(false);
+  const directAbortRef = useRef<AbortController | null>(null);
+  const copyTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      directAbortRef.current?.abort();
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+    };
+  }, []);
 
   const prompt = buildByoAiPrompt({
     topic: aiTopic,
@@ -54,11 +63,16 @@ export function ByoAiBridgeBody({
 
   async function handleCopyPrompt() {
     setError("");
+    if (typeof navigator === "undefined" || !navigator.clipboard?.writeText) {
+      setError("Could not access clipboard. Copy the prompt manually or use Direct HTTPS API below.");
+      return;
+    }
     try {
       await navigator.clipboard.writeText(prompt);
       setCopied(true);
       setStatus("Prompt copied! Paste it into ChatGPT, Claude, Gemini, or any AI, then paste the JSON below.");
-      window.setTimeout(() => setCopied(false), 2500);
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = window.setTimeout(() => setCopied(false), 2500);
     } catch {
       setError("Could not access clipboard. Copy the prompt manually or use Direct HTTPS API below.");
     }
@@ -68,10 +82,7 @@ export function ByoAiBridgeBody({
     setError("");
     setStatus("");
     try {
-      const { draft, droppedDuplicates, droppedUngrounded } = parseByoAiJsonDraft(pastedJson, sourceNotes);
-      if (droppedDuplicates > 0 || droppedUngrounded > 0) {
-        setStatus(`Imported ${draft.questions.length} validated questions.`);
-      }
+      const { draft } = parseByoAiJsonDraft(pastedJson, sourceNotes);
       onDraftImported(draft);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not import AI JSON.");
@@ -81,6 +92,9 @@ export function ByoAiBridgeBody({
   async function handleDirectGenerate() {
     setError("");
     setStatus("");
+    directAbortRef.current?.abort();
+    const controller = new AbortController();
+    directAbortRef.current = controller;
     setDirectLoading(true);
     try {
       const { draft } = await generateDirectByoDraft({
@@ -89,12 +103,18 @@ export function ByoAiBridgeBody({
         model,
         prompt,
         sourceText: sourceNotes,
+        signal: controller.signal,
       });
-      onDraftImported(draft);
+      if (!controller.signal.aborted) {
+        onDraftImported(draft);
+      }
     } catch (err) {
+      if (controller.signal.aborted || (err instanceof DOMException && err.name === "AbortError")) return;
       setError(err instanceof Error ? err.message : "Direct AI request failed.");
     } finally {
-      setDirectLoading(false);
+      if (directAbortRef.current === controller) {
+        setDirectLoading(false);
+      }
     }
   }
 
@@ -247,7 +267,7 @@ export function ByoAiBridgeBody({
           <button
             type="button"
             onClick={() => void handleDirectGenerate()}
-            disabled={directLoading || !apiKey.trim() || !aiTopic.trim()}
+            disabled={directLoading || !apiKey.trim() || (!aiTopic.trim() && !sourceNotes.trim())}
             className="btn btn-primary btn-compact"
           >
             {directLoading ? "Generating via Your AI…" : "Generate via Your AI"}
@@ -256,7 +276,7 @@ export function ByoAiBridgeBody({
       )}
 
       {status && <p className="byo-ai-bridge__status" role="status">{status}</p>}
-      {error && <p className="text-sm font-semibold text-red-500" role="alert">{error}</p>}
+      {error && <p className="byo-ai-bridge__error" role="alert">{error}</p>}
     </div>
   );
 }

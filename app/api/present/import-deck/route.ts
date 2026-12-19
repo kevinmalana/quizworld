@@ -6,13 +6,13 @@ import { execFile } from "child_process";
 import { promisify } from "util";
 import { createServerClient } from "@supabase/ssr";
 import { checkRateLimit } from "@/lib/rate-limit";
+import { isAllowedDeckMimeForExtension } from "@/lib/present/upload-validation";
 
 const execFileAsync = promisify(execFile);
 
 // SECURITY: was 100MB; capped at 25MB to bound CPU/memory exposure on Vercel
 // when LibreOffice processes untrusted files.
 const MAX_SIZE = 25 * 1024 * 1024;
-const ALLOWED_TYPES = ["application/pdf", "application/vnd.openxmlformats-officedocument.presentationml.presentation", "application/vnd.ms-powerpoint"];
 const ALLOWED_EXTS = [".pdf", ".pptx", ".ppt"];
 
 // SECURITY: LibreOffice conversion is CPU-bound. Cap timeout at 30s to bound
@@ -36,8 +36,8 @@ export async function POST(request: NextRequest) {
         },
       },
     );
-    const { data: { session } } = await ssr.auth.getSession();
-    if (!session?.user?.id) {
+    const { data: { user }, error: authError } = await ssr.auth.getUser();
+    if (authError || !user?.id) {
       return NextResponse.json({ error: "Authentication required" }, { status: 401 });
     }
 
@@ -68,15 +68,11 @@ export async function POST(request: NextRequest) {
         { status: 400 }
       );
     }
-    if (ext !== ".pdf" && file.type && file.type !== ALLOWED_TYPES.find((t) => t.startsWith(file.type))) {
-      // accept if Content-Type is in our allow-list (for non-PDF, only PPTX/PPT)
-      // For PDF case we already exit below; this guard handles PPTX specifically.
-      if (!ALLOWED_TYPES.slice(1).includes(file.type)) {
-        return NextResponse.json(
-          { error: "Declared Content-Type does not match file extension." },
-          { status: 400 }
-        );
-      }
+    if (!isAllowedDeckMimeForExtension(ext, file.type)) {
+      return NextResponse.json(
+        { error: "Declared Content-Type does not match file extension." },
+        { status: 400 }
+      );
     }
 
     const bytes = await file.arrayBuffer();

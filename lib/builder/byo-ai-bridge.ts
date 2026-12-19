@@ -13,7 +13,7 @@ export type ByoAiPreset = "standard" | "hallucination-hunter";
 export const BYO_DIRECT_PROVIDER_PRESETS = [
   { id: "openai", label: "OpenAI", url: "https://api.openai.com/v1/chat/completions", model: "gpt-4o-mini" },
   { id: "groq", label: "Groq", url: "https://api.groq.com/openai/v1/chat/completions", model: "llama-3.3-70b-versatile" },
-  { id: "openrouter", label: "OpenRouter", url: "https://openrouter.ai/api/v1/chat/completions", model: "anthropic/claude-3.5-haiku" },
+  { id: "openrouter", label: "OpenRouter", url: "https://openrouter.ai/api/v1/chat/completions", model: "openai/gpt-4o-mini" },
   { id: "gemini", label: "Gemini (OpenAI-compat)", url: "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", model: "gemini-2.5-flash" },
 ] as const;
 
@@ -49,8 +49,8 @@ export function buildByoAiPrompt(params: {
     ? "- Every question MUST be grounded strictly in the SOURCE MATERIAL below and include an exact quote in citations[].snippet."
     : "- Use accurate, verifiable knowledge on the requested topic.";
 
-  const audienceLine = opts.audience ? `- Target audience: ${opts.audience}` : "";
-  const focusLine = opts.focusAreas ? `- Focus areas: ${opts.focusAreas}` : "";
+  const audienceLine = opts.audience ? `- Target audience: ${opts.audience}` : null;
+  const focusLine = opts.focusAreas ? `- Focus areas: ${opts.focusAreas}` : null;
 
   return [
     `Create a ${count}-question QuizWorld quiz JSON for: "${topic}".`,
@@ -92,7 +92,7 @@ export function buildByoAiPrompt(params: {
     "```",
     ...(sourceText ? ["", "SOURCE MATERIAL:", sourceText.slice(0, 24000)] : []),
   ]
-    .filter((line) => line !== "")
+    .filter((line): line is string => line !== null)
     .join("\n");
 }
 
@@ -113,12 +113,18 @@ export function parseByoAiJsonDraft(
   }
 
   const draft = validateAIQuizDraft(parsed);
+  draft.questions = draft.questions.slice(0, 65);
   let droppedUngrounded = 0;
 
   const trimmedSource = sourceText?.trim() ?? "";
   if (trimmedSource.length >= 200) {
     const ungrounded = findUngroundedQuestionIndices(draft.questions, trimmedSource);
-    if (ungrounded.length > 0 && ungrounded.length < draft.questions.length) {
+    if (ungrounded.length === draft.questions.length) {
+      throw new Error(
+        "None of the AI questions included an exact quote from your source notes. Ask your AI to include verbatim citations[].snippet excerpts, or clear the source notes box to import ungrounded questions.",
+      );
+    }
+    if (ungrounded.length > 0) {
       droppedUngrounded = ungrounded.length;
       draft.questions = draft.questions.filter((_, idx) => !ungrounded.includes(idx));
     }
@@ -169,6 +175,7 @@ export async function generateDirectByoDraft(
     model: string;
     prompt: string;
     sourceText?: string;
+    signal?: AbortSignal;
   },
   fetcher: typeof fetch = fetch,
 ): Promise<{ draft: AIQuizDraft; droppedUngrounded: number; droppedDuplicates: number }> {
@@ -178,8 +185,16 @@ export async function generateDirectByoDraft(
   if (!apiKey) throw new Error("Enter your provider API key (kept in memory only).");
   if (!model) throw new Error("Enter a model name (e.g. gpt-4o-mini or llama-3.3-70b-versatile).");
 
+  const timeoutSignal = AbortSignal.timeout(60_000);
+  const combinedSignal =
+    params.signal && typeof AbortSignal.any === "function"
+      ? AbortSignal.any([params.signal, timeoutSignal])
+      : (params.signal ?? timeoutSignal);
+
   const response = await fetcher(apiUrl, {
     method: "POST",
+    credentials: "omit",
+    redirect: "error",
     headers: {
       "Content-Type": "application/json",
       Authorization: `Bearer ${apiKey}`,
@@ -193,16 +208,21 @@ export async function generateDirectByoDraft(
         { role: "user", content: params.prompt },
       ],
     }),
-    signal: AbortSignal.timeout(60_000),
+    signal: combinedSignal,
   });
 
   if (!response.ok) {
     throw new Error(`Your AI provider returned HTTP ${response.status}. Check your key, model, or CORS support.`);
   }
 
-  const payload = (await response.json()) as {
-    choices?: Array<{ message?: { content?: string } }>;
-  };
+  let payload: { choices?: Array<{ message?: { content?: string } }> };
+  try {
+    payload = (await response.json()) as {
+      choices?: Array<{ message?: { content?: string } }>;
+    };
+  } catch {
+    throw new Error("Your AI provider returned an unreadable non-JSON response.");
+  }
   const content = payload.choices?.[0]?.message?.content?.trim();
   if (!content) {
     throw new Error("Your AI provider returned an empty response.");

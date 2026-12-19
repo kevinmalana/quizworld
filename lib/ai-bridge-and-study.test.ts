@@ -10,8 +10,11 @@ import {
 import {
   buildBlindSpotsAiPrompt,
   buildStageHighlightShareText,
+  buildStudySlugRedirect,
+  formatMissesQueryParam,
   readPlayerMissedQuestions,
   recordPlayerRoundOutcome,
+  shouldRecordPlayerRoundOutcome,
 } from "./game/post-game-study";
 
 class MemoryStorage {
@@ -108,6 +111,8 @@ test("direct HTTPS BYO-LLM enforces strict HTTPS /chat/completions endpoints", a
 
   const fakeFetch: typeof fetch = async (input, init) => {
     assert.equal(String(input), "https://api.groq.com/openai/v1/chat/completions");
+    assert.equal(init?.credentials, "omit");
+    assert.equal(init?.redirect, "error");
     const headers = init?.headers as Record<string, string>;
     assert.equal(headers.Authorization, "Bearer sk-mem-only");
     return new Response(
@@ -213,6 +218,136 @@ test("buildStageHighlightShareText produces zero-PII aggregate room highlight ca
   });
 
   assert.ok(text);
-  assert.match(text, /67% of 24 players fell for the trap on Q4/);
+  assert.match(text, /67% of 3 respondents fell for the trap on Q4/);
   assert.doesNotMatch(text, /AlicePrivate|BobPrivate|CarolPrivate|SecretStudentName/);
+});
+
+test("parseByoAiJsonDraft preserves True/False quizzes, caps at 65 questions, and rejects 0%-grounded drafts", () => {
+  const tfDraft = parseByoAiJsonDraft(
+    JSON.stringify({
+      title: "T/F Quiz",
+      summary: "Booleans",
+      questions: [
+        {
+          text: "Water boils at 100 degrees Celsius at standard pressure?",
+          question_type: "true_false",
+          answers: [{ text: "True", is_correct: true }, { text: "False", is_correct: false }],
+        },
+        {
+          text: "The Pacific Ocean is the largest ocean on Earth?",
+          question_type: "true_false",
+          answers: [{ text: "True", is_correct: true }, { text: "False", is_correct: false }],
+        },
+        {
+          text: "Venus is closer to the Sun than Mercury?",
+          question_type: "true_false",
+          answers: [{ text: "True", is_correct: false }, { text: "False", is_correct: true }],
+        },
+        {
+          text: "Sharks are mammals that breathe air?",
+          question_type: "true_false",
+          answers: [{ text: "True", is_correct: false }, { text: "False", is_correct: true }],
+        },
+      ],
+    }),
+  );
+  assert.equal(tfDraft.draft.questions.length, 4);
+  assert.equal(tfDraft.droppedDuplicates, 0);
+
+  const manyQuestions = Array.from({ length: 80 }, (_, idx) => ({
+    text: `Topic${idx} alpha${idx} beta${idx} gamma${idx} delta${idx}?`,
+    question_type: "multiple_choice",
+    answers: [
+      { text: `Answer${idx}`, is_correct: true },
+      { text: `Distractor${idx}`, is_correct: false },
+    ],
+  }));
+  const capped = parseByoAiJsonDraft(JSON.stringify({ title: "Big", summary: "Cap", questions: manyQuestions }));
+  assert.equal(capped.draft.questions.length, 65);
+
+  const longSource = "A".repeat(220) + " mitochondria produce ATP in eukaryotic cells.";
+  assert.throws(
+    () =>
+      parseByoAiJsonDraft(
+        JSON.stringify({
+          title: "Ungrounded",
+          summary: "No citations",
+          questions: [
+            {
+              text: "What organelle produces ATP?",
+              question_type: "multiple_choice",
+              answers: [{ text: "Mitochondria", is_correct: true }, { text: "Ribosome", is_correct: false }],
+              citations: [],
+            },
+          ],
+        }),
+        longSource,
+      ),
+    /exact quote from your source notes/,
+  );
+});
+
+test("generateDirectByoDraft handles non-JSON 200 responses cleanly", async () => {
+  await assert.rejects(
+    () =>
+      generateDirectByoDraft(
+        {
+          apiUrl: "https://api.openai.com/v1/chat/completions",
+          apiKey: "sk-test",
+          model: "gpt-4o-mini",
+          prompt: "hello",
+        },
+        async () => new Response("<html>gateway page</html>", { status: 200 }),
+      ),
+    /unreadable non-JSON/,
+  );
+});
+
+test("buildStudySlugRedirect preserves validated ?misses= and guards against unsafe values", () => {
+  assert.equal(
+    buildStudySlugRedirect("aws-security", "q1,q2, ../evil ,q3"),
+    "/study/aws-security?misses=q1%2Cq2%2Cq3",
+  );
+  assert.equal(buildStudySlugRedirect("aws-security", undefined), "/study/aws-security");
+  const fiftyOne = Array.from({ length: 55 }, (_, i) => ({ questionId: `q-${i}` }));
+  assert.equal(formatMissesQueryParam(fiftyOne).split(",").length, 50);
+});
+
+test("shouldRecordPlayerRoundOutcome skips Survival eliminated spectators and public fallback snapshots", () => {
+  assert.equal(
+    shouldRecordPlayerRoundOutcome({
+      gameStatus: "reveal",
+      questionType: "multiple_choice",
+      playerId: "p1",
+      gameInstanceId: "inst-1",
+      eliminatedBeforeRound: true,
+      hasOwnAnswerRow: false,
+      hasOwnCorrectCount: true,
+    }),
+    false,
+  );
+  assert.equal(
+    shouldRecordPlayerRoundOutcome({
+      gameStatus: "reveal",
+      questionType: "multiple_choice",
+      playerId: "p1",
+      gameInstanceId: "inst-1",
+      eliminatedBeforeRound: false,
+      hasOwnAnswerRow: false,
+      hasOwnCorrectCount: false,
+    }),
+    false,
+  );
+  assert.equal(
+    shouldRecordPlayerRoundOutcome({
+      gameStatus: "reveal",
+      questionType: "multiple_choice",
+      playerId: "p1",
+      gameInstanceId: "inst-1",
+      eliminatedBeforeRound: false,
+      hasOwnAnswerRow: false,
+      hasOwnCorrectCount: true,
+    }),
+    true,
+  );
 });

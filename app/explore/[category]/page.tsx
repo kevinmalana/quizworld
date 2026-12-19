@@ -1,9 +1,12 @@
 import type { Metadata } from "next";
+import { cache } from "react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { createClient } from "@/utils/supabase/server";
+import { createClient as createAnonClient } from "@supabase/supabase-js";
 import { CATEGORY_EMOJIS } from "@/lib/shared";
-import { canonicalizeCategory } from "@/lib/catalog-discovery";
+import { canonicalizeCategory, categoryVariants } from "@/lib/catalog-discovery";
+
+export const revalidate = 300;
 
 // Slug → display name mapping
 const SLUG_TO_CATEGORY: Record<string, string> = {
@@ -29,9 +32,35 @@ const SLUG_TO_CATEGORY: Record<string, string> = {
   "travel-and-tourism": "Travel & Tourism",
 };
 
+const CANONICAL_SLUG_OVERRIDES: Record<string, string> = {
+  books: "art-and-literature",
+};
+
 interface PageProps {
   params: Promise<{ category: string }>;
 }
+
+const fetchCategoryQuizzes = cache(async (categoryName: string) => {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  if (!url || !anonKey) return { items: [], totalCount: 0 };
+
+  const supabase = createAnonClient(url, anonKey, {
+    auth: { autoRefreshToken: false, detectSessionInUrl: false, persistSession: false },
+  });
+  const variants = categoryVariants(categoryName);
+  const { data: quizzes, count } = await supabase
+    .from("quizzes")
+    .select("id, slug, title, category, plays, questions(id), emoji, color", { count: "exact" })
+    .in("category", variants)
+    .eq("is_public", true)
+    .is("archived_at", null)
+    .order("plays", { ascending: false })
+    .limit(48);
+
+  const items = quizzes ?? [];
+  return { items, totalCount: count ?? items.length };
+});
 
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
   const { category: slug } = await params;
@@ -40,18 +69,11 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
 
   if (!categoryName) return { title: "Category Not Found" };
 
-  const supabase = await createClient();
-  const { data: quizzes } = await supabase
-    .from("quizzes")
-    .select("id")
-    .eq("category", categoryName)
-    .eq("is_public", true)
-    .is("archived_at", null);
-
-  const count = quizzes?.length ?? 0;
+  const { totalCount: count } = await fetchCategoryQuizzes(categoryName);
   const title = `Free ${categoryName} Quizzes — Play Online | QuizWorld`;
   const description = `Play ${count} free ${categoryName.toLowerCase()} quizzes on QuizWorld. Test your knowledge with live multiplayer games or study at your own pace.`;
-  const canonicalUrl = `https://www.quizworld.xyz/explore/${slug}`;
+  const canonicalSlug = CANONICAL_SLUG_OVERRIDES[slug] ?? slug;
+  const canonicalUrl = `https://www.quizworld.xyz/explore/${canonicalSlug}`;
 
   return {
     title,
@@ -78,23 +100,14 @@ export default async function CategoryPage({ params }: PageProps) {
 
   if (!categoryName) notFound();
 
-  const supabase = await createClient();
-  const { data: quizzes } = await supabase
-    .from("quizzes")
-    .select("id, slug, title, category, plays, questions(id), emoji, color")
-    .eq("category", categoryName)
-    .eq("is_public", true)
-    .is("archived_at", null)
-    .order("plays", { ascending: false })
-    .limit(48);
-
-  const items = quizzes ?? [];
+  const { items } = await fetchCategoryQuizzes(categoryName);
   const emoji = CATEGORY_EMOJIS[categoryName] || "📌";
 
   return (
     <div className="container explore-container" style={{ paddingTop: "2rem", paddingBottom: "4rem" }}>
       {/* Back link */}
       <Link
+        prefetch={false}
         href="/explore"
         style={{
           display: "inline-flex",
@@ -131,7 +144,7 @@ export default async function CategoryPage({ params }: PageProps) {
               {items.length} free quiz{items.length !== 1 ? "zes" : ""} — play live with friends or study solo
             </p>
           </div>
-          <Link href="/join" className="btn btn-primary" style={{ flexShrink: 0 }}>
+          <Link prefetch={false} href="/join" className="btn btn-primary" style={{ flexShrink: 0 }}>
             🎮 Play Live
           </Link>
         </div>
@@ -151,7 +164,7 @@ export default async function CategoryPage({ params }: PageProps) {
         >
           <p style={{ fontSize: "1.5rem", margin: "0 0 0.5rem" }}>🔍</p>
           <p className="text-muted">No quizzes in this category yet.</p>
-          <Link href="/create" className="btn btn-primary" style={{ marginTop: "1rem" }}>
+          <Link prefetch={false} href="/create" className="btn btn-primary" style={{ marginTop: "1rem" }}>
             Create the first one
           </Link>
         </div>
@@ -198,12 +211,14 @@ export default async function CategoryPage({ params }: PageProps) {
 
                 <div className="explore-quiz-actions">
                   <Link
+                    prefetch={false}
                     href={`/quiz/${identifier}`}
                     className="btn btn-primary btn-compact"
                   >
                     🎮 Play
                   </Link>
                   <Link
+                    prefetch={false}
                     href={`/study/${identifier}`}
                     className="btn btn-secondary btn-compact"
                   >
@@ -228,7 +243,7 @@ export default async function CategoryPage({ params }: PageProps) {
         }}
       >
         <p className="text-muted">Want to add your own {categoryName} quiz?</p>
-        <Link href="/create" className="btn btn-primary">
+        <Link prefetch={false} href="/create" className="btn btn-primary">
           ✨ Create a Free Quiz
         </Link>
       </div>

@@ -59,6 +59,8 @@ export default function LoginPage() {
     if (error) {
       setStatus({ kind: "error", message: error.message });
       setLoading(false);
+    } else {
+      consumePostLoginRedirect(sessionStorage, requestedRedirect());
     }
   };
 

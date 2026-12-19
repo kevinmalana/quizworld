@@ -12,6 +12,49 @@ type StorageLike = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 
 const STORAGE_PREFIX = "qw_game_misses_v1:";
 const MAX_RECORDS = 100;
+const MAX_URL_MISS_IDS = 50;
+const SAFE_QUESTION_ID_RE = /^[a-zA-Z0-9_-]{1,80}$/;
+
+export function formatMissesQueryParam(misses: readonly Pick<MissedQuestionRecord, "questionId">[]): string {
+  return misses
+    .map((m) => m.questionId.trim())
+    .filter((id) => SAFE_QUESTION_ID_RE.test(id))
+    .slice(0, MAX_URL_MISS_IDS)
+    .join(",");
+}
+
+export function buildStudySlugRedirect(
+  slug: string,
+  rawMisses: string | string[] | undefined,
+): string {
+  const base = `/study/${slug}`;
+  const value = Array.isArray(rawMisses) ? rawMisses[0] : rawMisses;
+  if (!value || typeof value !== "string") return base;
+  const validIds = value
+    .split(",")
+    .map((id) => id.trim())
+    .filter((id) => SAFE_QUESTION_ID_RE.test(id))
+    .slice(0, MAX_URL_MISS_IDS);
+  if (validIds.length === 0) return base;
+  return `${base}?misses=${encodeURIComponent(validIds.join(","))}`;
+}
+
+export function shouldRecordPlayerRoundOutcome(params: {
+  gameStatus: string;
+  questionType?: string | null;
+  playerId?: string | null;
+  gameInstanceId?: string | null;
+  eliminatedBeforeRound: boolean;
+  hasOwnAnswerRow: boolean;
+  hasOwnCorrectCount: boolean;
+}): boolean {
+  if (params.gameStatus !== "reveal") return false;
+  if (params.questionType === "poll") return false;
+  if (!params.playerId || !params.gameInstanceId) return false;
+  if (params.eliminatedBeforeRound) return false;
+  if (!params.hasOwnAnswerRow && !params.hasOwnCorrectCount) return false;
+  return true;
+}
 
 function storageKey(gameInstanceId: string): string {
   return `${STORAGE_PREFIX}${gameInstanceId}`;
@@ -115,26 +158,32 @@ export function buildStageHighlightShareText(params: {
   });
   if (scoredRounds.length === 0) return null;
 
-  let hardest: { index: number; missPct: number; text: string } | null = null;
+  let hardest: { index: number; missPct: number; respondents: number; text: string } | null = null;
   for (const round of scoredRounds) {
-    const responses = round.responses ?? [];
+    const responses = (round.responses ?? []).filter(
+      (r) => typeof r.is_correct === "boolean",
+    );
     const total = responses.length;
     if (total === 0) continue;
-    const missed = responses.filter((r) => !r.is_correct).length;
+    const missed = responses.filter((r) => r.is_correct === false).length;
     const missPct = Math.round((missed / total) * 100);
     if (!hardest || missPct > hardest.missPct) {
-      hardest = { index: round.index + 1, missPct, text: round.text };
+      hardest = { index: round.index + 1, missPct, respondents: total, text: round.text };
     }
   }
   if (!hardest) return null;
 
   const title = params.quizTitle?.trim() || "QuizWorld";
   const roomLabel = params.playerCount > 1 ? `${params.playerCount} players` : "our room";
+  const respondentLabel =
+    hardest.respondents < params.playerCount
+      ? `${hardest.respondents} respondent${hardest.respondents === 1 ? "" : "s"}`
+      : roomLabel;
   const url = params.quizUrl?.trim() || "https://www.quizworld.xyz";
   const snippet = hardest.text.length > 90 ? `${hardest.text.slice(0, 87)}…` : hardest.text;
 
   if (hardest.missPct >= 50) {
-    return `🔥 ${hardest.missPct}% of ${roomLabel} fell for the trap on Q${hardest.index} in "${title}": "${snippet}"\nCan your team beat it? ${url}`;
+    return `🔥 ${hardest.missPct}% of ${respondentLabel} fell for the trap on Q${hardest.index} in "${title}": "${snippet}"\nCan your team beat it? ${url}`;
   }
   return `🏆 ${roomLabel} crushed "${title}" on QuizWorld (${scoredRounds.length} rounds, hardest question Q${hardest.index}: ${100 - hardest.missPct}% accuracy)!\nPlay live: ${url}`;
 }

@@ -1,4 +1,4 @@
-# QuizWorld pages (verified 2026-12-17 against app/**/page.tsx)
+# QuizWorld pages (verified 2026-12-20 against app/**/page.tsx and app/**/route.ts*)
 
 When you add or remove a page, update this file.
 
@@ -52,9 +52,10 @@ The compact navigation menu includes Friends, Classrooms, Groups and Achievement
 | POST | `/api/ai-presentation-draft` | Signed-in | Generate a draft slide deck from source material. |
 | POST | `/api/ai-source-draft` | Signed-in | Generate draft quiz questions from source material. |
 | POST | `/api/import-url` | Signed-in | Extract readable text from a URL. |
-| POST | `/api/present/import-deck` | Signed-in | Import a presentation deck as slides. |
-| POST | `/api/present/import-pdf` | Signed-in | Import PDF pages as slides. |
-| POST | `/api/quizzes/[id]/convert-presentation` | Signed-in with quiz access | Convert a quiz into a presentation draft. |
+| GET | `/api/og` | Public | Generate Open Graph social preview images for quiz and study pages. |
+| POST | `/api/present/import-deck` | Signed-in | Convert an uploaded PPTX/PPT deck to PDF via LibreOffice, or return an uploaded PDF directly, as `application/pdf`. |
+| POST | `/api/present/import-pdf` | Signed-in | Upload a PDF to storage and return metadata for client-side slide rendering. |
+| POST | `/api/quizzes/[id]/convert-presentation` | Signed-in (public quizzes or own quizzes) | Convert a quiz into a presentation draft. |
 | GET | `/api/reports/[pin]` | Host-only | Return the host's own report; `401` without sign-in and `403` if the report belongs to a different host. |
 | GET | `/auth/callback` | Public entry; valid auth code for session exchange | Finish OAuth or password recovery and redirect to the next page. |
 | GET | `/sitemap.xml` | Public | Serve the XML sitemap. |

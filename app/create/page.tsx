@@ -9,6 +9,7 @@ import { uid } from "@/lib/shared";
 import { parseImportedQuestions } from "@/lib/quiz-import";
 import type { AIGenerationOptions } from "@/lib/quiz-ai";
 import { DEFAULT_AI_OPTIONS } from "@/lib/quiz-ai";
+import { applyQuestionEnrichments, fetchQuestionEnrichments } from "@/lib/builder/enrichment";
 import { SourcePicker, type SourceType } from "@/components/builder/SourcePicker";
 import { type QuestionData } from "@/components/builder/QuestionCard";
 import { BuilderWorkspace, type DraftSyncState } from "@/components/builder/BuilderWorkspace";
@@ -319,44 +320,15 @@ function CreatePageContent() {
   }, [aiUrl, aiCount, aiOptions, user]);
 
   const handleEnrich = useCallback(async () => {
-    const questionsToEnrich = questions.filter((q) => q.text.trim()).map((q) => ({
-      text: q.text,
-      answers: q.answers.map((a) => ({ text: a.text, is_correct: a.isCorrect })),
-    }));
-    if (questionsToEnrich.length === 0) return;
+    if (!questions.some((q) => q.text.trim())) return;
     setEnriching(true);
+    setAiError("");
     try {
-      const res = await fetch("/api/ai-enrich", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ questions: questionsToEnrich }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Enrichment failed");
-      const enrichments = data.enrichments as Array<{ explanation: string; difficulty: string; confidence: string }>;
-      setQuestions((prev) =>
-        prev.map((q, i) => {
-          const enrichment = enrichments[i];
-          if (!enrichment) return q;
-          // Map difficulty to time/points if not already set by user
-          const difficultyHints: Record<string, { timeLimit: number; points: number }> = {
-            easy: { timeLimit: 30, points: 500 },
-            medium: { timeLimit: 20, points: 1000 },
-            hard: { timeLimit: 10, points: 2000 },
-          };
-          const hint = difficultyHints[enrichment.difficulty] || difficultyHints.medium;
-          return {
-            ...q,
-            explanation: enrichment.explanation || q.explanation,
-            // Only update time/points if they're still at defaults
-            timeLimit: q.timeLimit === 20 ? hint.timeLimit : q.timeLimit,
-            points: q.points === 1000 ? hint.points : q.points,
-          };
-        })
-      );
+      const enrichmentsById = await fetchQuestionEnrichments(questions);
+      setQuestions((prev) => applyQuestionEnrichments(prev, enrichmentsById));
       setDraftState("dirty");
-    } catch (err: any) {
-      setAiError(err.message || "Enrichment failed");
+    } catch (err) {
+      setAiError(err instanceof Error ? err.message : "Enrichment failed");
     } finally {
       setEnriching(false);
     }
@@ -561,7 +533,7 @@ function CreatePageContent() {
           onAiGenerate={(sourceMode) => void handleAiGenerate(sourceMode)}
           onPasteImport={handlePasteImport}
           onUrlFetch={() => void handleUrlFetch()}
-          onByoDraftImport={(draft) => { setQuestions(aiDraftToQuestionData(draft)); setQuizTitle(draft.title || "AI Quiz"); setActiveIndex(0); setStep("builder"); setDraftState("dirty"); }}
+          onByoDraftImport={(draft) => { setQuestions(aiDraftToQuestionData(draft)); setQuizTitle(draft.title || "AI Quiz"); setActiveIndex(0); setSourceType("manual"); setStep("builder"); setDraftState("dirty"); }}
         />
       </div>
     );
@@ -599,6 +571,8 @@ function CreatePageContent() {
       onDuplicateQuestion={duplicateQuestion}
       onEnrich={handleEnrich}
       enriching={enriching}
+      enrichError={aiError}
+      onDismissEnrichError={() => setAiError("")}
     />
   );
 }

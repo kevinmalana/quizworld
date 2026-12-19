@@ -68,7 +68,7 @@ defmodule QuizworldRealtime.GameServer do
       |> schedule_cleanup_timer()
       |> maybe_start_result_sync()
 
-    persist_snapshot(restored_game)
+    persist_only(restored_game)
     {:ok, restored_game}
   end
 
@@ -95,7 +95,7 @@ defmodule QuizworldRealtime.GameServer do
             |> Game.new()
             |> schedule_cleanup_timer()
 
-          persist_snapshot(game)
+          persist_only(game)
           {:ok, game}
         end
     end
@@ -103,7 +103,7 @@ defmodule QuizworldRealtime.GameServer do
 
   @impl true
   def handle_call({:snapshot, role}, _from, game) do
-    {:reply, Game.snapshot(game, role), game}
+    {:reply, Game.snapshot(game, role, snapshot_opts(game)), game}
   end
 
   def handle_call({:authorized_snapshot, credentials}, _from, game) do
@@ -117,7 +117,7 @@ defmodule QuizworldRealtime.GameServer do
                credentials["player_id"],
                credentials["player_token"]
              ) do
-        {:ok, Game.snapshot(game, role), role}
+        {:ok, Game.snapshot(game, role, snapshot_opts(game)), role}
       end
 
     {:reply, result, game}
@@ -248,7 +248,7 @@ defmodule QuizworldRealtime.GameServer do
           }
       end
 
-    persist_snapshot(next_game)
+    persist_only(next_game)
 
     if next_game.result_sync_status == :pending do
       Process.send_after(self(), :retry_result_sync, retry_delay(next_game.result_sync_attempts))
@@ -261,13 +261,13 @@ defmodule QuizworldRealtime.GameServer do
 
   def handle_info(:retry_checkpoint, game) do
     Process.delete(:checkpoint_retry_ref)
-    persist_snapshot(game)
+    persist_only(game)
     {:noreply, game}
   end
 
   def handle_info(:retry_result_sync, game) do
     next_game = maybe_start_result_sync(game)
-    persist_snapshot(next_game)
+    persist_only(next_game)
     {:noreply, next_game}
   end
 
@@ -304,9 +304,19 @@ defmodule QuizworldRealtime.GameServer do
 
   defp reply_with_transition({:ok, next_game}, current_game, role, scope) do
     next_game = next_game |> prepare_next_game(current_game) |> maybe_start_result_sync()
-    host_snapshot = persist_snapshot(next_game)
+    opts = snapshot_opts(next_game)
+    host_snapshot = persist_snapshot(next_game, opts)
     broadcast_update(next_game, host_snapshot, scope)
-    {:reply, {:ok, Game.snapshot_for_role(host_snapshot, role)}, next_game}
+
+    reply_snapshot =
+      case role do
+        :host -> host_snapshot
+        :host_player -> host_snapshot
+        {:player, _player_id} -> Game.snapshot(next_game, role, opts)
+        _ -> Game.snapshot_for_role(host_snapshot, role)
+      end
+
+    {:reply, {:ok, reply_snapshot}, next_game}
   end
 
   defp reply_with_transition({:ok, next_game, player_token}, current_game, role, scope) do
@@ -338,7 +348,7 @@ defmodule QuizworldRealtime.GameServer do
   defp maybe_start_result_sync(%Game{status: "finished", result_sync_status: :pending} = game) do
     # Write the durable outbox before dispatch. Sync can finish immediately, and
     # a process/VM crash must leave a discoverable pending completion.
-    persist_snapshot(game)
+    persist_only(game)
     owner = self()
     ref = make_ref()
 
@@ -399,9 +409,9 @@ defmodule QuizworldRealtime.GameServer do
       )
 
   defp broadcast_update(game, host_snapshot, scope) do
-    public_snapshot = Game.snapshot_for_role(host_snapshot, :public)
-
     if scope != :host do
+      public_snapshot = Game.snapshot_for_role(host_snapshot, :public)
+
       Phoenix.PubSub.broadcast(
         QuizworldRealtime.PubSub,
         Games.topic(game.pin),
@@ -420,7 +430,7 @@ defmodule QuizworldRealtime.GameServer do
 
   defp noreply_transition(next_game) do
     next_game = maybe_start_result_sync(next_game)
-    host_snapshot = persist_snapshot(next_game)
+    host_snapshot = persist_snapshot(next_game, snapshot_opts(next_game))
     public_snapshot = Game.snapshot_for_role(host_snapshot, :public)
 
     Phoenix.PubSub.broadcast(
@@ -442,8 +452,20 @@ defmodule QuizworldRealtime.GameServer do
 
   defp broadcast_player_results(pin, %{status: status} = host_snapshot)
        when status in ["reveal", "finished"] do
+    answers_by_player = Map.new(host_snapshot.current_answers, &{&1.player_id, &1})
+    base_snapshot = Map.delete(host_snapshot, :question_history)
+
     Enum.each(host_snapshot.players, fn player ->
-      player_snapshot = Game.snapshot_for_role(host_snapshot, {:player, player.id})
+      own_answers =
+        case Map.get(answers_by_player, player.id) do
+          nil -> []
+          row -> [row]
+        end
+
+      player_snapshot =
+        base_snapshot
+        |> Map.put(:current_answers, own_answers)
+        |> Map.put(:correct_counts, Map.take(host_snapshot.correct_counts, [player.id]))
 
       Phoenix.PubSub.broadcast(
         QuizworldRealtime.PubSub,
@@ -455,7 +477,12 @@ defmodule QuizworldRealtime.GameServer do
 
   defp broadcast_player_results(_pin, _host_snapshot), do: :ok
 
-  defp persist_snapshot(game) do
+  defp persist_snapshot(game, opts \\ []) do
+    persist_only(game)
+    Game.snapshot(game, :host, opts)
+  end
+
+  defp persist_only(game) do
     result = checkpoint(game)
 
     case result do
@@ -476,7 +503,29 @@ defmodule QuizworldRealtime.GameServer do
         end
     end
 
-    Game.snapshot(game, :host)
+    :ok
+  end
+
+  # During an active round, the roster, quiz metadata, question history, and
+  # prior correct counts never change across incoming answers. Cache them per
+  # active round so answering does not rescan history or re-sort all players.
+  defp snapshot_opts(%Game{status: "active"} = game) do
+    key = {game.instance_id, game.current_question_index}
+
+    case Process.get(:active_round_cache) do
+      {^key, cache} ->
+        [round_cache: cache]
+
+      _ ->
+        cache = Game.round_cache(game)
+        Process.put(:active_round_cache, {key, cache})
+        [round_cache: cache]
+    end
+  end
+
+  defp snapshot_opts(%Game{}) do
+    Process.delete(:active_round_cache)
+    []
   end
 
   defp checkpoint(game) do
@@ -489,6 +538,21 @@ defmodule QuizworldRealtime.GameServer do
 
   defp pin_for(%Game{pin: pin}), do: pin
   defp pin_for(attrs), do: attrs["pin"]
+
+  defp prepare_next_game(
+         %Game{status: "active", current_question_index: index} = next_game,
+         %Game{status: "active", current_question_index: index, question_timer_ref: timer_ref} =
+           current_game
+       )
+       when not is_nil(timer_ref) do
+    # Active answers do not change the current question deadline; preserve the
+    # running question timer instead of cancelling and recreating it per answer.
+    cancel_timer(Map.get(current_game, :cleanup_timer_ref))
+
+    next_game
+    |> Game.with_question_timer_ref(timer_ref)
+    |> schedule_cleanup_timer()
+  end
 
   defp prepare_next_game(next_game, current_game) do
     cancel_timer(Map.get(current_game, :question_timer_ref))

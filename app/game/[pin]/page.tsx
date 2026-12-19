@@ -79,6 +79,7 @@ import { scorePopPoints } from "@/lib/game/score-pop";
 import {
   readPlayerMissedQuestions,
   recordPlayerRoundOutcome,
+  shouldRecordPlayerRoundOutcome,
   type MissedQuestionRecord,
 } from "@/lib/game/post-game-study";
 import { CountdownRing } from "@/components/game/CountdownRing";
@@ -111,6 +112,8 @@ export default function GamePage() {
   const [playerSessionReady, setPlayerSessionReady] = useState(false);
   const phaseTransitionLock = useRef(false);
   const revealRequestLock = useRef(false);
+  const revealedStreakKeyRef = useRef<string | null>(null);
+  const revealedFeedbackKeyRef = useRef<string | null>(null);
   // Feature 6: Streak tracking
   const [playerStreaks, setPlayerStreaks] = useState<Record<string, number>>({});
   const [missedQuestions, setMissedQuestions] = useState<MissedQuestionRecord[]>([]);
@@ -324,44 +327,95 @@ export default function GamePage() {
     return () => clearTimeout(timer);
   }, [phoenixChannelConnected, phoenixChannelConnectedOnce, loading, gameStatus]);
 
-  // Feature 6: Update streaks when reveal happens
+  // Feature 6: Update streaks and play reveal feedback once per revealed question,
+  // even when private answer rows arrive shortly after the phase transitions to reveal.
   useEffect(() => {
-    if (gameStatus !== "reveal" || !currentAnswers.length || currentQuestion?.question_type === "poll") return;
-    setPlayerStreaks(prev => {
-      const next = { ...prev };
-      for (const ans of currentAnswers) {
-        if (ans.is_correct) next[ans.player_id] = (next[ans.player_id] || 0) + 1;
-        else next[ans.player_id] = 0;
-      }
-      return next;
-    });
+    if (gameStatus !== "reveal" || !questionKey || currentQuestion?.question_type === "poll") return;
+
+    const myRevealAnswer = playerSession?.playerId
+      ? currentAnswers.find((a) => a.player_id === playerSession.playerId) ?? null
+      : null;
+
+    if (revealedStreakKeyRef.current !== questionKey && (isHost || currentAnswers.length > 0)) {
+      revealedStreakKeyRef.current = questionKey;
+      setPlayerStreaks((prev) => {
+        const next = { ...prev };
+        if (isHost) {
+          const byPlayer = new Map(currentAnswers.map((ans) => [ans.player_id, ans]));
+          for (const p of players) {
+            const ans = byPlayer.get(p.id);
+            next[p.id] = ans?.is_correct ? (prev[p.id] || 0) + 1 : 0;
+          }
+          for (const ans of currentAnswers) {
+            if (!(ans.player_id in next)) {
+              next[ans.player_id] = ans.is_correct ? (prev[ans.player_id] || 0) + 1 : 0;
+            }
+          }
+        } else {
+          for (const ans of currentAnswers) {
+            next[ans.player_id] = ans.is_correct ? (prev[ans.player_id] || 0) + 1 : 0;
+          }
+        }
+        return next;
+      });
+    }
+
     // Feature 12: Play correct/wrong sound + show feedback flash on reveal
-    if (ownAnswer) {
-      const correct = ownAnswer.is_correct;
+    if (myRevealAnswer && revealedFeedbackKeyRef.current !== questionKey) {
+      revealedFeedbackKeyRef.current = questionKey;
+      const correct = myRevealAnswer.is_correct;
       correct ? playCorrect() : playWrong();
       // Show correct/wrong flash NOW that Phoenix has confirmed the answer
       setAnswerFeedback(correct ? "correct" : "wrong");
       window.setTimeout(() => setAnswerFeedback(null), 1200);
       // Score pop on correct: echo the server's award, never a client estimate.
-      const pts = scorePopPoints(ownAnswer);
+      const pts = scorePopPoints(myRevealAnswer);
       if (pts !== null) {
         setScorePop(pts);
         window.setTimeout(() => setScorePop(null), 1500);
       }
     }
-  }, [gameStatus]);
+  }, [gameStatus, questionKey, currentAnswers, currentQuestion?.question_type, isHost, playerSession?.playerId, players, playCorrect, playWrong]);
 
   // Track this player's own missed questions per game_instance_id for post-game QuickFire / BYO-AI study.
   const gameInstanceId = typeof session?.game_instance_id === "string" ? session.game_instance_id : null;
+  const eliminatedBeforeRoundRef = useRef<{ key: string; eliminated: boolean }>({ key: "", eliminated: false });
+
   useEffect(() => {
     if (!gameInstanceId) return;
     setMissedQuestions(readPlayerMissedQuestions(typeof sessionStorage !== "undefined" ? sessionStorage : null, gameInstanceId));
   }, [gameInstanceId]);
 
   useEffect(() => {
-    if (gameStatus !== "reveal" || !currentQuestion || currentQuestion.question_type === "poll") return;
-    if (!playerSession?.playerId || !gameInstanceId) return;
-    const myReveal = currentAnswers.find((a) => a.player_id === playerSession.playerId) ?? null;
+    if (gameStatus !== "active" || !questionKey) return;
+    const eliminatedList = Array.isArray(session?.eliminated) ? (session.eliminated as string[]) : [];
+    const wasEliminated = Boolean(playerSession?.playerId && eliminatedList.includes(playerSession.playerId));
+    eliminatedBeforeRoundRef.current = { key: questionKey, eliminated: wasEliminated };
+  }, [gameStatus, questionKey, session?.eliminated, playerSession?.playerId]);
+
+  useEffect(() => {
+    const playerId = playerSession?.playerId ?? null;
+    const myReveal = playerId ? currentAnswers.find((a) => a.player_id === playerId) ?? null : null;
+    const correctCounts = (session?.correct_counts ?? null) as Record<string, unknown> | null;
+    const hasOwnCorrectCount = Boolean(playerId && correctCounts && Object.hasOwn(correctCounts, playerId));
+    const eliminatedBeforeRound =
+      eliminatedBeforeRoundRef.current.key === questionKey && eliminatedBeforeRoundRef.current.eliminated;
+
+    if (
+      !currentQuestion ||
+      !shouldRecordPlayerRoundOutcome({
+        gameStatus,
+        questionType: currentQuestion.question_type,
+        playerId,
+        gameInstanceId,
+        eliminatedBeforeRound,
+        hasOwnAnswerRow: myReveal !== null,
+        hasOwnCorrectCount,
+      })
+    ) {
+      return;
+    }
+
     const answers = currentQuestion.answers ?? [];
     const correctOpt = answers.find((a) => a.is_correct);
     const chosenOpt = myReveal ? answers.find((a) => a.id === myReveal.answer_id) : null;
@@ -377,7 +431,7 @@ export default function GamePage() {
       },
     );
     setMissedQuestions(updated);
-  }, [gameStatus, currentQuestion, currentAnswers, playerSession?.playerId, gameInstanceId]);
+  }, [gameStatus, questionKey, currentQuestion, currentAnswers, playerSession?.playerId, gameInstanceId, session?.correct_counts]);
 
   // Feature 12: Tick sound in last 5 seconds
   useEffect(() => {

@@ -188,10 +188,15 @@ export function detectDuplicateQuestions(questions: AIQuestionDraft[]): number[]
       const keywordsB = getKeywords(questions[j].text);
       const similarity = jaccardSimilarity(keywordsA, keywordsB);
 
-      // Also check if correct answers are the same
-      const correctA = questions[i].answers.find((a) => a.is_correct)?.text.toLowerCase() ?? "";
-      const correctB = questions[j].answers.find((a) => a.is_correct)?.text.toLowerCase() ?? "";
-      const sameAnswer = correctA === correctB && correctA.length > 0;
+      // Also check if correct answers are the same (skip boolean True/False answers)
+      const correctA = questions[i].answers.find((a) => a.is_correct)?.text.trim().toLowerCase() ?? "";
+      const correctB = questions[j].answers.find((a) => a.is_correct)?.text.trim().toLowerCase() ?? "";
+      const isBooleanAnswer =
+        questions[i].question_type === "true_false" ||
+        questions[j].question_type === "true_false" ||
+        correctA === "true" ||
+        correctA === "false";
+      const sameAnswer = !isBooleanAnswer && correctA === correctB && correctA.length > 0;
 
       if (similarity > 0.6 || sameAnswer) {
         duplicates.push(i);

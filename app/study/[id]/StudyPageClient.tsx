@@ -41,6 +41,7 @@ export default function StudyPageClient() {
   const saveInFlight = useRef(false);
   const recoveryLoaded = useRef(false);
   const missesApplied = useRef(false);
+  const advanceTimerRef = useRef<number | null>(null);
   const completedAttemptRef = useRef<{ result: SessionResult; mode: "flashcard" | "quickfire" } | null>(null);
   const [saving, setSaving]           = useState(false);
   const [saveMessage, setSaveMessage] = useState("");
@@ -57,6 +58,7 @@ export default function StudyPageClient() {
   } | null>(null);
 
   useEffect(() => {
+    missesApplied.current = false;
     async function fetchQuiz() {
       const query = UUID_RE.test(quizId)
         ? supabase.from("quizzes").select("*, questions(*, answers(*))").eq("id", quizId).is("archived_at", null).single()
@@ -70,7 +72,9 @@ export default function StudyPageClient() {
         setQuiz({ ...data, questions: sorted });
         if (!missesApplied.current && typeof window !== "undefined") {
           const missesParam = new URLSearchParams(window.location.search).get("misses");
-          const missedIds = missesParam ? new Set(missesParam.split(",").map((s) => s.trim()).filter(Boolean)) : null;
+          const missedIds = missesParam
+            ? new Set(missesParam.split(",").map((s) => s.trim()).filter(Boolean).slice(0, 50))
+            : null;
           if (missedIds && missedIds.size > 0) {
             const targeted = sorted.filter((q) => missedIds.has(q.id));
             if (targeted.length > 0) {
@@ -173,7 +177,7 @@ export default function StudyPageClient() {
   };
 
   useEffect(() => {
-    if (!quiz || recoveryLoaded.current) return;
+    if (!quiz || recoveryLoaded.current || missesApplied.current) return;
     recoveryLoaded.current = true;
     try {
       const pending = JSON.parse(sessionStorage.getItem("qw_pending_study") || "null");
@@ -207,11 +211,22 @@ export default function StudyPageClient() {
 
   const ADVANCE_DELAY = 1800;
 
+  const clearAdvanceTimer = () => {
+    if (advanceTimerRef.current !== null) {
+      window.clearTimeout(advanceTimerRef.current);
+      advanceTimerRef.current = null;
+    }
+  };
+
+  useEffect(() => () => clearAdvanceTimer(), []);
+
   const advanceToNext = async (nextCorrect: number, nextTotal: number, nextWrong: StudyQuestion[]) => {
+    clearAdvanceTimer();
     if (currentIndex < questions.length - 1) {
       setAdvancing(true);
       setTimerPaused(true); // freeze QuickFire clock during feedback window
-      window.setTimeout(() => {
+      advanceTimerRef.current = window.setTimeout(() => {
+        advanceTimerRef.current = null;
         setCurrentIndex((i) => i + 1);
         setCardState("front");
         setLastAnswerCorrect(null);
@@ -222,7 +237,10 @@ export default function StudyPageClient() {
     }
     setAdvancing(true);
     setTimerPaused(true);
-    window.setTimeout(() => void finishSession(nextCorrect, nextTotal, nextWrong), ADVANCE_DELAY);
+    advanceTimerRef.current = window.setTimeout(() => {
+      advanceTimerRef.current = null;
+      void finishSession(nextCorrect, nextTotal, nextWrong);
+    }, ADVANCE_DELAY);
   };
 
   const recordAnswer = async (correct: boolean, answerId: string | null) => {
@@ -261,6 +279,7 @@ export default function StudyPageClient() {
   };
 
   const startReviewRound = () => {
+    clearAdvanceTimer();
     const reviewQs = wrongQuestions; // capture before any state clears
     setQuestions(reviewQs);
     setCurrentIndex(0);
@@ -279,6 +298,7 @@ export default function StudyPageClient() {
   const resetSession = () => {
     if (saveInFlight.current) return;
     missesApplied.current = false;
+    clearAdvanceTimer();
     try { sessionStorage.removeItem("qw_pending_study"); } catch { /* optional storage */ }
     setSaved(false);
     completedAttemptRef.current = null;
@@ -393,7 +413,7 @@ export default function StudyPageClient() {
       answeredCount={answeredCount}
       advancing={advancing}
       lastAnswerCorrect={lastAnswerCorrect}
-      onExit={() => setMode("choose")}
+      onExit={resetSession}
       onFlip={() => setCardState((s) => (s === "front" ? "back" : "front"))}
       onAnswer={(correct, answerId) => void recordAnswer(correct, answerId)}
     />
