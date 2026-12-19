@@ -13,6 +13,9 @@ import {
 
 const SITE_ORIGIN = "https://www.quizworld.xyz";
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const MAX_QUESTION_TEXT = 500;
+const MAX_EXPLANATION_TEXT = 1000;
+const MAX_ANSWER_TEXT = 250;
 
 export function createServiceAdminClient(): SupabaseClient | null {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -38,8 +41,15 @@ export async function authenticateMcpToken(
     return null;
   }
 
-  // Best-effort touch last_used_at
-  void admin.from("api_tokens").update({ last_used_at: new Date().toISOString() }).eq("id", data.id);
+  // Explicitly await last_used_at update (Supabase query builders are lazy thenables).
+  try {
+    await admin
+      .from("api_tokens")
+      .update({ last_used_at: new Date().toISOString() })
+      .eq("id", data.id);
+  } catch {
+    // Best-effort audit timestamp; do not block valid auth.
+  }
 
   return {
     tokenId: data.id as string,
@@ -69,6 +79,25 @@ export async function checkMcpTokenRateLimit(
   };
 }
 
+type BreakdownQuestion = {
+  index?: number;
+  text?: string;
+  question_type?: string;
+  scored?: boolean;
+  responses?: Array<{ is_correct?: boolean | null }>;
+};
+
+type GameResultJoinRow = {
+  host_id?: string | null;
+  finished_at?: string | null;
+  pin?: string;
+  player_count?: number;
+  results?: {
+    question_breakdown?: BreakdownQuestion[];
+  } | null;
+  quiz?: { title?: string | null } | Array<{ title?: string | null }> | null;
+};
+
 export function createSupabaseMcpBackend(admin: SupabaseClient): McpBackend {
   return {
     async createPrivateQuizDraft(
@@ -95,36 +124,61 @@ export function createSupabaseMcpBackend(admin: SupabaseClient): McpBackend {
 
       const quizId = quiz.id as string;
 
-      for (let i = 0; i < draft.questions.length; i += 1) {
-        const q = draft.questions[i];
-        const { data: insertedQ, error: qErr } = await admin
-          .from("questions")
-          .insert({
-            quiz_id: quizId,
-            text: q.text,
-            question_type: q.question_type,
-            time_limit: q.time_limit,
-            points: q.points,
-            explanation: q.explanation || null,
-            order_index: i,
-          })
-          .select("id")
-          .single();
+      try {
+        // Batch-insert all questions in 1 query (instead of N+1 sequential inserts)
+        const questionRows = draft.questions.map((q, i) => ({
+          quiz_id: quizId,
+          text: q.text.slice(0, MAX_QUESTION_TEXT),
+          question_type: q.question_type,
+          time_limit: q.time_limit,
+          points: q.points,
+          explanation: q.explanation ? q.explanation.slice(0, MAX_EXPLANATION_TEXT) : null,
+          ai_metadata: {
+            difficulty: q.difficulty,
+            confidence: q.confidence,
+            rationale: q.rationale,
+            citations: q.citations,
+          },
+          order_index: i,
+        }));
 
-        if (qErr || !insertedQ) {
+        const { data: insertedQuestions, error: qErr } = await admin
+          .from("questions")
+          .insert(questionRows)
+          .select("id, order_index");
+
+        if (qErr || !Array.isArray(insertedQuestions) || insertedQuestions.length !== draft.questions.length) {
           throw new Error("Could not save generated questions.");
         }
 
-        const answerRows = q.answers.map((a, idx) => ({
-          question_id: insertedQ.id as string,
-          text: a.text,
-          is_correct: a.is_correct,
-          order_index: idx,
-        }));
+        const idByOrderIndex = new Map<number, string>();
+        for (const row of insertedQuestions) {
+          idByOrderIndex.set(Number(row.order_index), String(row.id));
+        }
+
+        const answerRows = draft.questions.flatMap((q, i) => {
+          const questionId = idByOrderIndex.get(i);
+          if (!questionId) throw new Error("Question order mapping failed.");
+          return q.answers.map((a, idx) => ({
+            question_id: questionId,
+            text: a.text.slice(0, MAX_ANSWER_TEXT),
+            is_correct: a.is_correct,
+            order_index: idx,
+          }));
+        });
+
         const { error: aErr } = await admin.from("answers").insert(answerRows);
         if (aErr) {
           throw new Error("Could not save generated answers.");
         }
+      } catch (err) {
+        // Best-effort rollback so a mid-write error never leaves a broken orphan quiz.
+        try {
+          await admin.from("quizzes").delete().eq("id", quizId);
+        } catch {
+          // Ignore rollback failure; rethrow original write error.
+        }
+        throw err;
       }
 
       return {
@@ -132,7 +186,7 @@ export function createSupabaseMcpBackend(admin: SupabaseClient): McpBackend {
         title: quiz.title as string,
         questionCount: draft.questions.length,
         isPublic: false,
-        editUrl: `${SITE_ORIGIN}/create?edit=${encodeURIComponent(quizId)}`,
+        editUrl: `${SITE_ORIGIN}/create?quiz=${encodeURIComponent(quizId)}`,
         hostUrl: `${SITE_ORIGIN}/host?quiz=${encodeURIComponent(quizId)}`,
         studyUrl: `${SITE_ORIGIN}/study/${encodeURIComponent(quizId)}`,
       };
@@ -179,36 +233,26 @@ export function createSupabaseMcpBackend(admin: SupabaseClient): McpBackend {
     async getHostWeakSpots(userId: string, pin: string): Promise<WeakSpotsAggregate | null> {
       const { data, error } = await admin
         .from("game_results")
-        .select("host_id, pin, quiz_title, player_count, question_breakdown, finished_at")
+        .select("host_id, pin, player_count, results, finished_at, quiz:quizzes(title)")
         .eq("pin", pin.toUpperCase())
+        .eq("host_id", userId)
         .order("finished_at", { ascending: false })
-        .limit(50);
+        .limit(10);
 
       if (error || !data) return null;
-      const picked = pickHostReport(
-        data as Array<{
-          host_id?: string | null;
-          finished_at?: string | null;
-          pin?: string;
-          quiz_title?: string;
-          player_count?: number;
-          question_breakdown?: Array<{
-            index?: number;
-            text?: string;
-            question_type?: string;
-            responses?: Array<{ is_correct?: boolean | null }>;
-          }>;
-        }>,
-        userId,
-      );
+      const picked = pickHostReport(data as GameResultJoinRow[], userId);
       if (picked.kind !== "found") return null;
 
       const row = picked.row;
+      const quizObj = Array.isArray(row.quiz) ? row.quiz[0] : row.quiz;
+      const quizTitle = typeof quizObj?.title === "string" && quizObj.title.trim() ? quizObj.title.trim() : "QuizWorld";
+      const breakdown = Array.isArray(row.results?.question_breakdown) ? row.results.question_breakdown : [];
+
       return computePiiFreeWeakSpots({
         pin: row.pin || pin.toUpperCase(),
-        quizTitle: row.quiz_title || "QuizWorld",
+        quizTitle,
         playerCount: typeof row.player_count === "number" ? row.player_count : 0,
-        questionBreakdown: Array.isArray(row.question_breakdown) ? row.question_breakdown : [],
+        questionBreakdown: breakdown,
       });
     },
   };

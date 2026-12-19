@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { calcLevel } from "@/components/study/study-session-panels";
+import { calcLevel } from "@/lib/study/levels";
 
 export type ExploreCreator = { name: string; username: string; avatar: string; level: number; levelTitle: string };
 

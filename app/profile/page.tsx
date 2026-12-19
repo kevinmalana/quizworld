@@ -8,7 +8,7 @@ import { useAuth } from "@/components/supabase-provider";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase/client";
 import { HostIcon } from "@/components/shared/host-icon";
-import { calcLevel } from "@/components/study/study-session-panels";
+import { calcLevel } from "@/lib/study/levels";
 import {
   type GameResultRow,
   getBestHostedScore,

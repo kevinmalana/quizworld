@@ -38,11 +38,33 @@ export function extractBearerPat(authorizationHeader: string | null): string | n
   return PAT_REGEX.test(candidate) ? candidate : null;
 }
 
-export function sanitizeScopes(input: unknown): McpScope[] {
-  if (!Array.isArray(input)) return [...MCP_SCOPES];
+export function parseRequestedScopes(
+  input: unknown,
+): { ok: true; scopes: McpScope[] } | { ok: false; error: string } {
+  if (input === undefined) {
+    return { ok: true, scopes: [...MCP_SCOPES] };
+  }
+  if (!Array.isArray(input) || input.length === 0) {
+    return { ok: false, error: "Select at least one valid MCP scope." };
+  }
   const allowed = new Set<string>(MCP_SCOPES);
-  const filtered = [...new Set(input.filter((s): s is McpScope => typeof s === "string" && allowed.has(s)))];
-  return filtered.length > 0 ? filtered : [...MCP_SCOPES];
+  const valid: McpScope[] = [];
+  for (const item of input) {
+    if (typeof item !== "string" || !allowed.has(item)) {
+      return { ok: false, error: `Unknown MCP scope: ${String(item)}` };
+    }
+    if (!valid.includes(item as McpScope)) {
+      valid.push(item as McpScope);
+    }
+  }
+  return { ok: true, scopes: valid };
+}
+
+export function sanitizeScopes(input: unknown): McpScope[] {
+  if (input === undefined) return [...MCP_SCOPES];
+  if (!Array.isArray(input)) return [];
+  const allowed = new Set<string>(MCP_SCOPES);
+  return [...new Set(input.filter((s): s is McpScope => typeof s === "string" && allowed.has(s)))];
 }
 
 export function hasMcpScope(granted: readonly string[], required: McpScope): boolean {

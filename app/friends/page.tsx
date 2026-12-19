@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, useCallback } from "react";
 import Link from "next/link";
 import { supabase } from "@/lib/supabase/client";
 import { useAuth } from "@/components/supabase-provider";
+import { buildLoginHref } from "@/lib/auth/redirects";
 import { checkAndGrantAchievements } from "@/lib/achievements";
 import { createSingleFlight } from "@/lib/single-flight";
 import {
@@ -28,7 +29,7 @@ type PendingRequest = {
 type Tab = "friends" | "leaderboard";
 
 export default function FriendsPage() {
-  const { user } = useAuth();
+  const { user, loading: authLoading } = useAuth();
   const [friends, setFriends] = useState<SocialMember[]>([]);
   const [pending, setPending] = useState<PendingRequest[]>([]);
   const [loading, setLoading] = useState(true);
@@ -193,6 +194,13 @@ export default function FriendsPage() {
     );
   }
 
+  if (authLoading) return (
+    <div className="container social-shell">
+      <SocialPageHeader title="👥 Friends" subtitle="Connect with other players and compete on the leaderboard." />
+      <SocialLoading />
+    </div>
+  );
+
   if (!user) return (
     <div className="container social-shell">
       <SocialPageHeader title="👥 Friends" subtitle="Connect with other players and compete on the leaderboard." />
@@ -200,7 +208,7 @@ export default function FriendsPage() {
         icon="👥"
         title="Sign in to use Friends"
         text="Connect with other players, see their levels and compete on the leaderboard."
-        action={<Link href="/login" className="btn btn-primary btn-compact">Sign In</Link>}
+        action={<Link href={buildLoginHref("/friends")} className="btn btn-primary btn-compact">Sign In</Link>}
       />
     </div>
   );

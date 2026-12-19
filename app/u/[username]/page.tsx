@@ -5,7 +5,7 @@ import { useParams } from "next/navigation";
 import Link from "next/link";
 import { supabase } from "@/lib/supabase/client";
 import { useAuth } from "@/components/supabase-provider";
-import { calcLevel } from "@/components/study/study-session-panels";
+import { calcLevel } from "@/lib/study/levels";
 import { ExploreQuizCard } from "@/components/explore/explore-quiz-card";
 import { CATALOG_QUIZ_SELECT, type CatalogRow } from "@/lib/catalog-discovery";
 import "@/styles/social.css";

@@ -2234,3 +2234,30 @@ a[href] {
 @media(max-width:900px) { .host-workspace { grid-template-columns: minmax(0,1fr); } .host-setup { position: static; } }
 @media(max-width:520px) { .join-card { padding: 1.25rem; } .join-title { font-size: 1.6rem; } .join-pin-row { gap: .3rem; } .nav-game-label { font-size: .6875rem; } }
 @media(max-width:359px) { .identity-avatars .join-pin-grid { grid-template-columns: repeat(4,minmax(0,1fr)); } }
+
+/* Cross-route layout primitives shared across feature layouts */
+.app-shell { padding-top: var(--nav-height); }
+.report-status { padding-top: 4rem; text-align: center; }
+.qr-code { display: block; background: #fff; overflow: hidden; overflow-wrap: anywhere; font-size: 0.7rem; line-height: 1.2; border-radius: 24px; border: 1px solid var(--line); box-shadow: 0 14px 40px rgba(15,23,42,0.1); }
+.qr-code-sm { border-radius: 10px; border-width: 1.5px; box-shadow: var(--shadow-sm); }
+.qr-code svg { display: block; width: 100%; height: 100%; }
+body:has(.play-focus) > footer, body:has(.play-focus) footer[style] { display: none !important; }
+body:has(.play-focus) main { background: radial-gradient(120% 60% at 50% 0%, #e9efff 0%, var(--bg) 55%); min-height: calc(100dvh - var(--nav-height, 64px)); }
+.countdown-ring { position: relative; display: inline-grid; place-items: center; width: 52px; height: 52px; flex: none; animation: none !important; }
+.countdown-ring svg { position: absolute; inset: 0; width: 100%; height: 100%; transform: rotate(-90deg); }
+.countdown-ring circle { fill: none; stroke-width: 4.5; }
+.countdown-ring-track { stroke: #ffffff26; }
+.countdown-ring-fill { stroke: var(--signal); stroke-linecap: round; stroke-dasharray: 100; transition: stroke-dashoffset 1s linear, stroke .3s; }
+.countdown-ring-value { position: relative; font-family: var(--font-display); font-weight: 800; font-size: 1.2rem; font-variant-numeric: tabular-nums; color: #fff; }
+.countdown-ring.is-critical .countdown-ring-fill { stroke: #ff7a93; }
+.countdown-ring.is-critical .countdown-ring-value { color: #ffb3c1; animation: ring-beat 1s ease-in-out infinite; }
+@keyframes ring-beat { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.14); } }
+.countdown-ring--light .countdown-ring-track { stroke: var(--line); }
+.countdown-ring--light .countdown-ring-fill { stroke: var(--secondary); }
+.countdown-ring--light .countdown-ring-value { color: var(--ink); }
+.countdown-ring--light.is-critical .countdown-ring-fill { stroke: var(--play-red); }
+.countdown-ring--light.is-critical .countdown-ring-value { color: var(--play-red); }
+@media (prefers-reduced-motion: reduce) {
+  .countdown-ring-value { animation: none !important; }
+  .countdown-ring-fill { transition: none; }
+}

@@ -1,12 +1,14 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { BuilderToolbar } from "@/components/builder/BuilderToolbar";
-import { Confetti } from "@/components/builder/Confetti";
-import { LivePreview } from "@/components/builder/LivePreview";
 import { PropertiesPanel } from "@/components/builder/PropertiesPanel";
 import { QuestionCard, type QuestionData } from "@/components/builder/QuestionCard";
 import { QuestionSidebar } from "@/components/builder/QuestionSidebar";
 import { useState } from "react";
+
+const Confetti = dynamic(() => import("@/components/builder/Confetti").then((m) => m.Confetti));
+const LivePreview = dynamic(() => import("@/components/builder/LivePreview").then((m) => m.LivePreview));
 
 export type DraftSyncState = "idle" | "dirty" | "saving" | "saved" | "error";
 
@@ -41,6 +43,8 @@ type BuilderWorkspaceProps = {
   onDuplicateQuestion: (index: number) => void;
   onEnrich?: () => void;
   enriching?: boolean;
+  enrichError?: string;
+  onDismissEnrichError?: () => void;
 };
 
 export function BuilderWorkspace({
@@ -74,6 +78,8 @@ export function BuilderWorkspace({
   onDuplicateQuestion,
   onEnrich,
   enriching,
+  enrichError,
+  onDismissEnrichError,
 }: BuilderWorkspaceProps) {
   const activeQuestion = questions[activeIndex] || null;
   const [showMobileProps, setShowMobileProps] = useState(false);
@@ -101,6 +107,22 @@ export function BuilderWorkspace({
         isEditing={isEditing}
         isSignedIn={isSignedIn}
       />
+
+      {enrichError && (
+        <div className="builder-enrich-error" role="alert">
+          <span>{enrichError}</span>
+          {onDismissEnrichError && (
+            <button
+              type="button"
+              className="builder-enrich-error__dismiss"
+              onClick={onDismissEnrichError}
+              aria-label="Dismiss enrichment error"
+            >
+              ×
+            </button>
+          )}
+        </div>
+      )}
 
       <div className="builder-main-layout">
         {/* Left sidebar — question list */}

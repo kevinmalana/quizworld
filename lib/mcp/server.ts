@@ -223,6 +223,17 @@ export async function handleMcpRpcRequest(
   principal: McpPrincipal,
   backend: McpBackend,
 ): Promise<JsonRpcResponse> {
+  if (!rpc || typeof rpc !== "object" || Array.isArray(rpc)) {
+    return err(null, -32600, "Invalid JSON-RPC 2.0 request.");
+  }
+  if (
+    rpc.id !== undefined &&
+    rpc.id !== null &&
+    typeof rpc.id !== "string" &&
+    typeof rpc.id !== "number"
+  ) {
+    return err(null, -32600, "Invalid JSON-RPC 2.0 request id.");
+  }
   const id = rpc.id ?? null;
   if (rpc.jsonrpc !== "2.0" || typeof rpc.method !== "string") {
     return err(id, -32600, "Invalid JSON-RPC 2.0 request.");
@@ -263,8 +274,14 @@ export async function handleMcpRpcRequest(
         const denied = requireScope(principal, "quizzes:read");
         if (denied) return err(id, -32003, denied);
         const rows = await backend.listUserQuizzes(principal.userId);
+        const enriched = rows.map((q) => ({
+          ...q,
+          edit_url: `${SITE_ORIGIN}/create?quiz=${encodeURIComponent(q.id)}`,
+          host_url: `${SITE_ORIGIN}/host?quiz=${encodeURIComponent(q.id)}`,
+          study_url: `${SITE_ORIGIN}/study/${encodeURIComponent(q.slug || q.id)}`,
+        }));
         return ok(id, {
-          contents: [{ uri, mimeType: "application/json", text: JSON.stringify(rows, null, 2) }],
+          contents: [{ uri, mimeType: "application/json", text: JSON.stringify(enriched, null, 2) }],
         });
       }
       return err(id, -32602, `Unknown resource URI: ${uri}`);
@@ -334,6 +351,12 @@ export async function handleMcpRpcRequest(
           id,
           toolText({
             ...created,
+            quiz_id: created.quizId,
+            question_count: created.questionCount,
+            is_public: created.isPublic,
+            edit_url: created.editUrl,
+            host_url: created.hostUrl,
+            study_url: created.studyUrl,
             dropped_ungrounded: droppedUngrounded,
             dropped_duplicates: dupes.length,
             note: "Saved as a private draft (is_public: false). Open edit_url to review/publish or host_url to launch a live PIN.",
@@ -401,7 +424,7 @@ export async function handleMcpRpcRequest(
               category: q.category,
               is_public: q.is_public,
               question_count: q.question_count,
-              edit_url: `${SITE_ORIGIN}/create?edit=${encodeURIComponent(q.id)}`,
+              edit_url: `${SITE_ORIGIN}/create?quiz=${encodeURIComponent(q.id)}`,
               host_url: `${SITE_ORIGIN}/host?quiz=${encodeURIComponent(q.id)}`,
               study_url: `${SITE_ORIGIN}/study/${encodeURIComponent(q.slug || q.id)}`,
             })),
@@ -429,6 +452,7 @@ export function computePiiFreeWeakSpots(params: {
     index?: number;
     text?: string;
     question_type?: string;
+    scored?: boolean;
     responses?: Array<{ is_correct?: boolean | null }>;
   }>;
 }): WeakSpotsAggregate {
@@ -442,9 +466,12 @@ export function computePiiFreeWeakSpots(params: {
 
   const scored = params.questionBreakdown
     .map((q, idx) => {
-      if (q.question_type === "poll") return null;
-      const responses = Array.isArray(q.responses) ? q.responses : [];
-      if (responses.length === 0) return null;
+      if (q.question_type === "poll" || q.scored === false) return null;
+      const responses = (Array.isArray(q.responses) ? q.responses : []).filter(
+        (r) => typeof r?.is_correct === "boolean",
+      );
+      // Enforce per-question k-anonymity so Survival drop-offs never expose <5 individuals.
+      if (responses.length < WEAK_SPOTS_MIN_RESPONDENTS) return null;
       const correct = responses.filter((r) => r.is_correct === true).length;
       const accuracyPct = Math.round((correct / responses.length) * 100);
       return {

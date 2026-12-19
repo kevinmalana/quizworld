@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
+import { cache } from "react";
 import { notFound } from "next/navigation";
+import "@/styles/explore.css";
 import { createClient } from "@/utils/supabase/server";
 
 type LayoutProps = {
@@ -7,7 +9,7 @@ type LayoutProps = {
   params: Promise<{ username: string }>;
 };
 
-async function findProfile(rawUsername: string) {
+const findProfile = cache(async (rawUsername: string) => {
   let username = rawUsername;
   try { username = decodeURIComponent(rawUsername); } catch { /* keep raw */ }
   const supabase = await createClient();
@@ -16,7 +18,7 @@ async function findProfile(rawUsername: string) {
     .select("username, display_name")
     .eq("username", username)
     .maybeSingle();
-}
+});
 
 export async function generateMetadata({ params }: Omit<LayoutProps, "children">): Promise<Metadata> {
   const { username } = await params;

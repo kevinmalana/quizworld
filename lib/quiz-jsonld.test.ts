@@ -22,7 +22,7 @@ test("quiz JSON-LD preserves untrusted text without ending its script element", 
       b.onLoad({filter: /.*/, namespace: "fixture"}, args => ({loader: "jsx", resolveDir: process.cwd(), contents:
         args.path === "next/link" ? `import React from 'react'; export default function Link(p) {return <a {...p}/>}` :
         args.path === "next/navigation" ? `export function notFound(){throw Error('not found')} export function redirect(){throw Error('redirect')}` :
-        args.path.includes("supabase/server") ? `export async function createClient(){return {from(){const q={select(){return q},eq(){return q},single(){return Promise.resolve({data:${JSON.stringify(quiz)}})}};return q}}}` :
+        args.path.includes("supabase/server") ? `export async function createClient(){return {from(){const q={select(){return q},eq(){return q},is(){return q},single(){return Promise.resolve({data:${JSON.stringify(quiz)}})}};return q}}}` :
         `export function QuizDetailShareButton(){return null} export function QuizToPresentationButton(){return null}`
       }));
     }}],

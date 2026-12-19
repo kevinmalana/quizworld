@@ -17,7 +17,6 @@ export async function GET() {
     "video-games",
     "art-and-literature",
     "food-and-drink",
-    "books",
     "mythology",
     "programming",
     "space-and-astronomy",

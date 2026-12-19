@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 type TokenRecord = {
   id: string;
@@ -24,9 +24,11 @@ export function ApiTokensSection() {
   const [name, setName] = useState("");
   const [scopes, setScopes] = useState<string[]>(ALL_SCOPES.map((s) => s.id));
   const [creating, setCreating] = useState(false);
-  const [newToken, setNewToken] = useState<string | null>(null);
+  const [revokingId, setRevokingId] = useState<string | null>(null);
+  const [newToken, setNewToken] = useState<{ id: string; secret: string } | null>(null);
   const [copiedKey, setCopiedKey] = useState<"token" | "config" | null>(null);
   const [error, setError] = useState("");
+  const copyTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -42,7 +44,10 @@ export function ApiTokensSection() {
       .finally(() => {
         if (active) setLoading(false);
       });
-    return () => { active = false; };
+    return () => {
+      active = false;
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+    };
   }, []);
 
   function toggleScope(scopeId: string) {
@@ -53,7 +58,8 @@ export function ApiTokensSection() {
     );
   }
 
-  async function handleCreate() {
+  async function handleCreate(e: React.FormEvent) {
+    e.preventDefault();
     if (!name.trim() || creating) return;
     setCreating(true);
     setError("");
@@ -64,11 +70,15 @@ export function ApiTokensSection() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ name: name.trim(), scopes }),
       });
-      const data = (await res.json()) as { token?: string; record?: TokenRecord; error?: string };
+      const data = (await res.json().catch(() => ({}))) as {
+        token?: string;
+        record?: TokenRecord;
+        error?: string;
+      };
       if (!res.ok || !data.token || !data.record) {
         throw new Error(data.error || "Could not create API token.");
       }
-      setNewToken(data.token);
+      setNewToken({ id: data.record.id, secret: data.token });
       setTokens((prev) => [data.record!, ...prev]);
       setName("");
     } catch (err) {
@@ -79,20 +89,27 @@ export function ApiTokensSection() {
   }
 
   async function handleRevoke(id: string) {
+    if (revokingId === id) return;
+    setRevokingId(id);
     setError("");
     try {
       const res = await fetch(`/api/account/tokens?id=${encodeURIComponent(id)}`, { method: "DELETE" });
       if (!res.ok) throw new Error("Could not revoke token.");
       setTokens((prev) => prev.filter((t) => t.id !== id));
+      setNewToken((prev) => (prev?.id === id ? null : prev));
     } catch {
       setError("Could not revoke that token. Try again.");
+    } finally {
+      setRevokingId(null);
     }
   }
 
   function copyText(value: string, kind: "token" | "config") {
+    if (typeof navigator === "undefined" || !navigator.clipboard?.writeText) return;
     navigator.clipboard.writeText(value).then(() => {
       setCopiedKey(kind);
-      window.setTimeout(() => setCopiedKey(null), 2000);
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = window.setTimeout(() => setCopiedKey(null), 2000);
     }).catch(() => {});
   }
 
@@ -102,7 +119,7 @@ export function ApiTokensSection() {
           mcpServers: {
             quizworld: {
               url: "https://www.quizworld.xyz/api/mcp",
-              headers: { Authorization: `Bearer ${newToken}` },
+              headers: { Authorization: `Bearer ${newToken.secret}` },
             },
           },
         },
@@ -124,43 +141,44 @@ export function ApiTokensSection() {
       </div>
 
       <div className="profile-account-body">
-        <input
-          type="text"
-          placeholder="Token name (e.g. Claude Desktop, Cursor, Hermes)"
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          className="profile-field-input"
-          maxLength={80}
-        />
+        <form onSubmit={(e) => void handleCreate(e)} className="profile-account-body">
+          <input
+            type="text"
+            placeholder="Token name (e.g. Claude Desktop, Cursor, Hermes)"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            className="profile-field-input"
+            maxLength={80}
+          />
 
-        <div className="profile-token-scopes" role="group" aria-label="Token permissions">
-          {ALL_SCOPES.map((s) => (
-            <label key={s.id} className="profile-token-scope">
-              <input
-                type="checkbox"
-                checked={scopes.includes(s.id)}
-                onChange={() => toggleScope(s.id)}
-              />
-              <span>{s.label}</span>
-            </label>
-          ))}
-        </div>
+          <div className="profile-token-scopes" role="group" aria-label="Token permissions">
+            {ALL_SCOPES.map((s) => (
+              <label key={s.id} className="profile-token-scope">
+                <input
+                  type="checkbox"
+                  checked={scopes.includes(s.id)}
+                  onChange={() => toggleScope(s.id)}
+                />
+                <span>{s.label}</span>
+              </label>
+            ))}
+          </div>
 
-        <button
-          type="button"
-          onClick={() => void handleCreate()}
-          disabled={creating || !name.trim()}
-          className="btn btn-primary"
-        >
-          {creating ? "Creating…" : "Create MCP Token"}
-        </button>
+          <button
+            type="submit"
+            disabled={creating || !name.trim()}
+            className="btn btn-primary"
+          >
+            {creating ? "Creating…" : "Create MCP Token"}
+          </button>
+        </form>
 
         {newToken && (
           <div className="profile-token-reveal" role="status">
             <p className="profile-token-reveal__title">Copy this token now — it won&apos;t be shown again:</p>
-            <code className="profile-token-reveal__code">{newToken}</code>
+            <code className="profile-token-reveal__code">{newToken.secret}</code>
             <div className="profile-token-reveal__actions">
-              <button type="button" className="btn btn-secondary btn-compact" onClick={() => copyText(newToken, "token")}>
+              <button type="button" className="btn btn-secondary btn-compact" onClick={() => copyText(newToken.secret, "token")}>
                 {copiedKey === "token" ? "✅ Token Copied" : "📋 Copy Token"}
               </button>
               <button type="button" className="btn btn-secondary btn-compact" onClick={() => copyText(mcpConfigSnippet, "config")}>
@@ -185,8 +203,13 @@ export function ApiTokensSection() {
                   <code className="profile-token-prefix">{t.token_prefix}…</code>
                   <div className="profile-account-desc">{t.scopes.join(" · ")}</div>
                 </div>
-                <button type="button" className="btn btn-secondary btn-compact" onClick={() => void handleRevoke(t.id)}>
-                  Revoke
+                <button
+                  type="button"
+                  disabled={revokingId === t.id}
+                  className="btn btn-secondary btn-compact"
+                  onClick={() => void handleRevoke(t.id)}
+                >
+                  {revokingId === t.id ? "Revoking…" : "Revoke"}
                 </button>
               </div>
             ))}

@@ -5,7 +5,7 @@
 ## Plug In Your AI (MCP Server)
 - Remote MCP endpoint (Streamable HTTP, JSON-RPC 2.0): `https://www.quizworld.xyz/api/mcp`
 - Authentication: `Authorization: Bearer qw_pat_...` (create a scoped Personal Access Token at `https://www.quizworld.xyz/profile` → Account → Plug In Your AI / MCP Tokens). Cookie authentication is rejected.
-- Authoring policy: `create_quiz_from_source` expects your AI to author the quiz JSON (`structured_draft`), using your tokens at $0 server cost to QuizWorld. Drafts are created private (`is_public: false`) until reviewed by a human.
+- Authoring policy: `create_quiz_from_source` expects your AI to author the quiz JSON (`draft`), using your tokens at $0 server cost to QuizWorld. Drafts are created private (`is_public: false`) until reviewed by a human.
 - Privacy policy: `get_class_weak_spots` returns strictly PII-free aggregate question difficulty only (minimum 5 respondents; zero nicknames, player IDs, or avatars).
 
 ## Available MCP Tools
