@@ -70,3 +70,8 @@
 @media(max-width: 520px) {
   .home-topic-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
 }
+.home-ai { padding-bottom: 3rem; }
+.home-ai-card { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 1.25rem; padding: 1.5rem 1.75rem; border-radius: 18px; }
+.home-ai-card h2 { font-size: 1.45rem; font-weight: 800; letter-spacing: -0.03em; margin: 0.45rem 0 0.35rem; }
+.home-ai-card p { color: var(--muted); font-size: 0.94rem; max-width: 580px; margin: 0; line-height: 1.5; }
+.home-ai-actions { display: flex; flex-wrap: wrap; gap: 0.65rem; }

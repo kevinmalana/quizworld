@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { QrCode } from "@/components/shared/qr-code";
 import { GameNotice } from "./GameNotice";
+import { LobbyBotInvite } from "./LobbyBotInvite";
 import type { GamePlayer } from "@/lib/game/session-normalizers";
 
 export function WaitingLobbyPanel({
@@ -11,12 +12,14 @@ export function WaitingLobbyPanel({
   readyPlayers,
   readyCount,
   isHost,
+  hostToken = null,
   currentPlayer,
   playerSessionReady,
   amReady,
   onReady,
   onStart,
   gameMode = "classic",
+  roomPolicy = "no_bots",
 }: {
   pin: string;
   joinUrl: string;
@@ -25,12 +28,14 @@ export function WaitingLobbyPanel({
   readyPlayers: Set<string>;
   readyCount: number;
   isHost: boolean;
+  hostToken?: string | null;
   currentPlayer: GamePlayer | null;
   playerSessionReady: boolean;
   amReady: boolean;
   onReady: () => void;
   onStart: () => void;
   gameMode?: string;
+  roomPolicy?: string;
 }) {
   return (
     <div className="container game-lobby">
@@ -42,6 +47,11 @@ export function WaitingLobbyPanel({
         {gameMode !== "classic" && (
           <div className="game-lobby-mode-pill">
             {gameMode === "survival" ? "💀 Survival Mode" : "👥 Team Battle"}
+          </div>
+        )}
+        {roomPolicy !== "no_bots" && (
+          <div className="game-lobby-mode-pill">
+            {roomPolicy === "bot_arena" ? "⚔️ Bot Arena" : "🤖 AI Bots Allowed"}
           </div>
         )}
 
@@ -71,7 +81,11 @@ export function WaitingLobbyPanel({
                   className={`game-lobby-player${readyPlayers.has(player.id) ? " is-ready" : ""}`}
                 >
                   <span>{player.avatar || "🎮"}</span>
-                  <span className="game-lobby-player-name">{player.nickname}{player.id === currentPlayer?.id && <small className="game-lobby-you"> You</small>}</span>
+                  <span className="game-lobby-player-name">
+                    {player.nickname}
+                    {player.is_bot && <span className="game-lobby-bot-badge">BOT</span>}
+                    {player.id === currentPlayer?.id && <small className="game-lobby-you"> You</small>}
+                  </span>
                   {readyPlayers.has(player.id) && (
                     <span className="game-lobby-ready-badge">✅ Ready</span>
                   )}
@@ -109,6 +123,7 @@ export function WaitingLobbyPanel({
                 : gameMode === "survival" && players.length < 2 ? "Need 2+ players for Survival"
                 : "Start Game 🚀"}
             </button>
+            {hostToken && <LobbyBotInvite pin={pin} hostToken={hostToken} roomPolicy={roomPolicy} />}
           </div>
         )}
         {!isHost && !currentPlayer && playerSessionReady && (

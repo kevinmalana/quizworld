@@ -27,6 +27,7 @@ export async function GET() {
 
   const staticPages = [
     { path: "", priority: "1.0", changefreq: "daily" },
+    { path: "/ai", priority: "0.9", changefreq: "weekly" },
     { path: "/explore", priority: "0.9", changefreq: "daily" },
     { path: "/quiz", priority: "0.9", changefreq: "daily" },
     { path: "/study", priority: "0.8", changefreq: "weekly" },

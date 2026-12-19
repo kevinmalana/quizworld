@@ -8,6 +8,7 @@ import { supabase } from "@/lib/supabase/client";
 import { useAuth } from "@/components/supabase-provider";
 import { HostIcon } from "@/components/shared/host-icon";
 import { HostPlayOption } from "@/components/host/HostPlayOption";
+import { HostBotPolicyOption, type HostRoomPolicy } from "@/components/host/HostBotPolicyOption";
 import { HostSelectedQuiz } from "@/components/host/HostSelectedQuiz";
 import { CATEGORY_EMOJIS } from "@/lib/shared";
 import { fetchCatalogPage, normalizeCatalogSearch, mergeCatalogPage, CATALOG_QUIZ_SELECT, type CatalogCursor, type CatalogRow } from "@/lib/catalog-discovery";
@@ -146,6 +147,7 @@ function HostSetup({ user, preSelectedId, requestedMode }: { user: ReturnType<ty
   const [playAsHost, setPlayAsHost] = useState(false);
   const [hostPlayerName, setHostPlayerName] = useState("");
   const [hostPlayerAvatar, setHostPlayerAvatar] = useState("🎮");
+  const [roomPolicy, setRoomPolicy] = useState<HostRoomPolicy>("no_bots");
 
   const [catalogRows, setCatalogRows] = useState<QuizSummary[]>([]);
   const [selectedSummary, setSelectedSummary] = useState<QuizSummary | null>(null);
@@ -240,6 +242,7 @@ function HostSetup({ user, preSelectedId, requestedMode }: { user: ReturnType<ty
           payload: {
             quiz_id: selectedId,
             game_mode: gameMode,
+            room_policy: roomPolicy,
             ...(playAsHost ? { host_player: { nickname: playerName.trim(), avatar: hostPlayerAvatar } } : {}),
           },
           authToken: authSession.access_token,
@@ -410,6 +413,7 @@ function HostSetup({ user, preSelectedId, requestedMode }: { user: ReturnType<ty
         onNameChange={setHostPlayerName}
         onAvatarChange={setHostPlayerAvatar}
       />
+      <HostBotPolicyOption value={roomPolicy} onChange={setRoomPolicy} />
 
       </section>
       <section className="host-picker" aria-label="Choose a quiz">

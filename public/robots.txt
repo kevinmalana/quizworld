@@ -8,4 +8,65 @@ Disallow: /create
 Disallow: /game/
 Disallow: /login
 
+# Explicitly welcome AI search, answer-engine, and agent-discovery crawlers on public docs & quiz pages.
+User-agent: OAI-SearchBot
+Allow: /
+Disallow: /api/
+Disallow: /dashboard
+Disallow: /host
+Disallow: /profile
+Disallow: /create
+Disallow: /game/
+Disallow: /login
+
+User-agent: ChatGPT-User
+Allow: /
+Disallow: /api/
+Disallow: /dashboard
+Disallow: /host
+Disallow: /profile
+Disallow: /create
+Disallow: /game/
+Disallow: /login
+
+User-agent: Claude-SearchBot
+Allow: /
+Disallow: /api/
+Disallow: /dashboard
+Disallow: /host
+Disallow: /profile
+Disallow: /create
+Disallow: /game/
+Disallow: /login
+
+User-agent: Claude-User
+Allow: /
+Disallow: /api/
+Disallow: /dashboard
+Disallow: /host
+Disallow: /profile
+Disallow: /create
+Disallow: /game/
+Disallow: /login
+
+User-agent: PerplexityBot
+Allow: /
+Disallow: /api/
+Disallow: /dashboard
+Disallow: /host
+Disallow: /profile
+Disallow: /create
+Disallow: /game/
+Disallow: /login
+
+User-agent: Google-Extended
+Allow: /
+Disallow: /api/
+Disallow: /dashboard
+Disallow: /host
+Disallow: /profile
+Disallow: /create
+Disallow: /game/
+Disallow: /login
+
 Sitemap: https://www.quizworld.xyz/sitemap.xml

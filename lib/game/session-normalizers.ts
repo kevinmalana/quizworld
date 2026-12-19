@@ -5,6 +5,7 @@ export type GamePlayer = {
   nickname: string;
   avatar?: string;
   score?: number;
+  is_bot?: boolean;
 };
 
 export type GameAnswer = {
@@ -58,6 +59,7 @@ export type PhoenixSessionSnapshot = Record<string, unknown> & {
   ready_player_ids?: string[];
   // Game mode extensions
   game_mode?: "classic" | "survival" | "team";
+  room_policy?: "no_bots" | "bots_allowed" | "bot_arena";
   eliminated?: string[];       // survival: list of eliminated player_ids
   alive_count?: number;        // survival: players still in
   teams?: Record<string, { id: string; name: string; color: string; emoji: string; score: number }>;

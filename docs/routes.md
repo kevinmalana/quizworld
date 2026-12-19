@@ -7,6 +7,7 @@ When you add or remove a page, update this file.
 | `/` | Public | Home: enter a game PIN, try the example round, browse topics, or start hosting. |
 | `/achievements` | Public; personal progress is signed-in | Browse achievements and XP rewards. |
 | `/admin` | Admin | View aggregate counts, health, and lists capped at 500 users, 500 quizzes, and 50 games. |
+| `/ai` | Public | Connect Your AI & MCP hub: zero-key BYO-AI guide, copyable MCP config JSON, tool reference, FAQ, and agent discovery links (`/.well-known/mcp.json`, `/.well-known/agent-card.json`, `/llms.txt`). |
 | `/aws-practice-test` | Public | Find AWS practice quizzes and study resources. |
 | `/classrooms` | Signed-in | List classrooms, set one up as a teacher, or join by code as a student. |
 | `/classrooms/[id]` | Signed-in classroom members | View assignments, members and progress, with management tools for teachers. |

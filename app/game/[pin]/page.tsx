@@ -771,10 +771,12 @@ export default function GamePage() {
           readyPlayers={readyPlayers}
           readyCount={readyCount}
           isHost={isHost}
+          hostToken={hostSession?.hostToken ?? null}
           currentPlayer={currentPlayer}
           playerSessionReady={playerSessionReady}
           amReady={amReady}
           gameMode={gameMode}
+          roomPolicy={typeof session?.room_policy === "string" ? session.room_policy : "no_bots"}
           onReady={() => void markReady()}
           onStart={() => void startGame()}
         />

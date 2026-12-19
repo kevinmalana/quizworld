@@ -1042,3 +1042,21 @@ body:has(.play-focus) main { background: radial-gradient(120% 60% at 50% 0%, #e9
 .game-feedback-overlay.is-wrong { box-shadow: inset 0 0 0 6px #d0284f, inset 0 0 70px #d0284f73; }
 .game-feedback-overlay .game-feedback-icon { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; animation: none; box-shadow: none; }
 @media (prefers-reduced-motion: reduce) { .game-feedback-overlay { animation-duration: .6s; } }
+
+/* Live Bot Arena & Co-Host lobby invite */
+.game-lobby-bot-badge { display: inline-block; margin-left: 0.35rem; padding: 0.1rem 0.38rem; border-radius: 999px; font-size: 0.65rem; font-weight: 800; letter-spacing: 0.04em; background: var(--accent-light); color: var(--accent); vertical-align: middle; }
+.lobby-bot-invite { margin-top: 0.85rem; display: grid; gap: 0.65rem; text-align: left; }
+.lobby-bot-invite__toggle { width: 100%; }
+.lobby-bot-invite__panel { display: grid; gap: 0.6rem; padding: 0.85rem; border-radius: var(--radius-lg); border: 1px solid var(--line); background: var(--bg); }
+.lobby-bot-invite__roles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.5rem; }
+.lobby-bot-invite__role { padding: 0.55rem 0.65rem; border-radius: var(--radius-md); border: 1.5px solid var(--line); background: var(--surface); color: var(--ink); font-size: 0.8rem; font-weight: 700; cursor: pointer; }
+.lobby-bot-invite__role.is-selected { border-color: var(--accent); background: var(--accent-light); }
+.lobby-bot-invite__role:disabled { opacity: 0.55; cursor: not-allowed; }
+.lobby-bot-invite__inputs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.5rem; }
+.lobby-bot-invite__input { width: 100%; padding: 0.5rem 0.65rem; border-radius: var(--radius-md); border: 1.5px solid var(--line); background: var(--surface); color: var(--ink); font-size: 0.85rem; }
+.lobby-bot-invite__error { margin: 0; font-size: 0.8rem; font-weight: 600; color: #b91c1c; }
+.lobby-bot-invite__result { display: grid; gap: 0.5rem; padding: 0.7rem; border-radius: var(--radius-md); border: 1px solid var(--accent); background: var(--accent-light); }
+.lobby-bot-invite__hint { margin: 0; font-size: 0.8rem; color: var(--ink); }
+.lobby-bot-invite__actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+@media (max-width: 520px) { .lobby-bot-invite__roles, .lobby-bot-invite__inputs { grid-template-columns: 1fr; } }
+
