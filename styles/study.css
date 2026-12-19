@@ -1035,3 +1035,19 @@
     font-size: 0.8rem;
   }
 }
+
+/* Subject icons used by Study cards (decoupled from styles/explore.css) */
+.subject-icon { --tone: #6d4dea; --tone-bg: #efeaff; display: inline-grid; place-items: center; flex-shrink: 0; width: 44px; height: 44px; border-radius: 13px; background: var(--tone-bg); color: var(--tone); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tone) 16%, transparent); }
+.subject-icon svg { width: 54%; height: 54%; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+.subject-icon--sm { width: 34px; height: 34px; border-radius: 10px; }
+.subject-icon--lg { width: 72px; height: 72px; border-radius: 20px; }
+.subject-icon--lg svg { stroke-width: 1.7; }
+.subject-tone-violet { --tone: #6d4dea; --tone-bg: #efeaff; }
+.subject-tone-teal { --tone: #0b7370; --tone-bg: #dff5f3; }
+.subject-tone-amber { --tone: #a35a00; --tone-bg: #fff0d6; }
+.subject-tone-coral { --tone: #b8323f; --tone-bg: #ffe6e8; }
+.subject-tone-blue { --tone: #2f55e4; --tone-bg: #e5ecff; }
+.subject-tone-green { --tone: #157347; --tone-bg: #e0f4e8; }
+.subject-tone-pink { --tone: #b4307e; --tone-bg: #fde6f3; }
+.subject-tone-slate { --tone: #3d4d66; --tone-bg: #e9edf3; }
+.study-quiz-icon.subject-icon { width: 48px; height: 48px; font-size: 0; }

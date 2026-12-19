@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import "@/styles/builder.css";
 
 export const metadata: Metadata = {
   title: "Create a Quiz",

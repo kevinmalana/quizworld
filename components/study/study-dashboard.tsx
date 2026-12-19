@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo } from "react";
-import { calcLevel } from "@/components/study/study-session-panels";
+import { calcLevel } from "@/lib/study/levels";
 
 export type StudyProgressRow = {
   quiz_id: string;

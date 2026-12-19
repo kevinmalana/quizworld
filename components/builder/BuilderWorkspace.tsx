@@ -1,12 +1,14 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { BuilderToolbar } from "@/components/builder/BuilderToolbar";
-import { Confetti } from "@/components/builder/Confetti";
-import { LivePreview } from "@/components/builder/LivePreview";
 import { PropertiesPanel } from "@/components/builder/PropertiesPanel";
 import { QuestionCard, type QuestionData } from "@/components/builder/QuestionCard";
 import { QuestionSidebar } from "@/components/builder/QuestionSidebar";
 import { useState } from "react";
+
+const Confetti = dynamic(() => import("@/components/builder/Confetti").then((m) => m.Confetti));
+const LivePreview = dynamic(() => import("@/components/builder/LivePreview").then((m) => m.LivePreview));
 
 export type DraftSyncState = "idle" | "dirty" | "saving" | "saved" | "error";
 

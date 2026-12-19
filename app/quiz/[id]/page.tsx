@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { cache } from "react";
 import Link from "next/link";
 import { TopicPrint } from "@/components/shared/topic-print";
 import { notFound, redirect } from "next/navigation";
@@ -16,28 +17,18 @@ interface PageProps {
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-async function fetchQuiz(supabase: Awaited<ReturnType<typeof createClient>>, idOrSlug: string) {
+const fetchQuizCached = cache(async (idOrSlug: string) => {
+  const supabase = await createClient();
+  const select = "id, slug, title, category, plays, created_at, creator_id, questions(id, text, order_index)";
   if (UUID_RE.test(idOrSlug)) {
-    return supabase.from("quizzes").select("*, questions(*)").eq("id", idOrSlug).eq("is_public", true).is("archived_at", null).single();
+    return supabase.from("quizzes").select(select).eq("id", idOrSlug).eq("is_public", true).is("archived_at", null).single();
   }
-  return supabase.from("quizzes").select("*, questions(*)").eq("slug", idOrSlug).eq("is_public", true).is("archived_at", null).single();
-}
-
-async function fetchQuizMeta(supabase: Awaited<ReturnType<typeof createClient>>, idOrSlug: string) {
-  if (UUID_RE.test(idOrSlug)) {
-    return supabase.from("quizzes").select("id, slug, title, category, questions(id)").eq("id", idOrSlug).eq("is_public", true).is("archived_at", null).single();
-  }
-  return supabase.from("quizzes").select("id, slug, title, category, questions(id)").eq("slug", idOrSlug).eq("is_public", true).is("archived_at", null).single();
-}
-
-interface PageProps {
-  params: Promise<{ id: string }>;
-}
+  return supabase.from("quizzes").select(select).eq("slug", idOrSlug).eq("is_public", true).is("archived_at", null).single();
+});
 
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
   const { id } = await params;
-  const supabase = await createClient();
-  const { data: quiz } = await fetchQuizMeta(supabase, id);
+  const { data: quiz } = await fetchQuizCached(id);
 
   if (!quiz) return { title: "Quiz Not Found" };
 
@@ -73,11 +64,11 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
 
 export default async function QuizDetailPage({ params }: PageProps) {
   const { id } = await params;
-  const supabase = await createClient();
-
-  const { data: quiz } = await fetchQuiz(supabase, id);
+  const { data: quiz } = await fetchQuizCached(id);
 
   if (!quiz) notFound();
+
+  const supabase = await createClient();
 
   // 301 redirect: if accessed by UUID and a slug exists, redirect to slug URL
   const slug = quiz.slug as string | null;
@@ -149,7 +140,7 @@ export default async function QuizDetailPage({ params }: PageProps) {
         dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd).replace(/</g, "\\u003c") }}
       />
       <div className="quiz-detail-nav">
-        <Link href="/explore">← Back to Explore</Link>
+        <Link prefetch={false} href="/explore">← Back to Explore</Link>
         <QuizDetailShareButton quizUrl={quizUrl} quizTitle={quiz.title as string} />
       </div>
       <div className="quiz-detail-layout">
@@ -160,13 +151,13 @@ export default async function QuizDetailPage({ params }: PageProps) {
           <p className="print-category">{quiz.category && `${quiz.category} · `}{questions.length} question{questions.length !== 1 ? "s" : ""}</p>
           <h1 className="font-display quiz-detail-title">{quiz.title as string}</h1>
           <nav className="quiz-modes" aria-label="Choose how to play">
-            <Link href={`/host?quiz=${quiz.id}`} className="quiz-mode quiz-mode--host">
+            <Link prefetch={false} href={`/host?quiz=${quiz.id}`} className="quiz-mode quiz-mode--host">
               <span>Host Game</span><small>Share a PIN and play together</small>
             </Link>
-            <Link href={`/solo/${quiz.id}`} className="quiz-mode">
+            <Link prefetch={false} href={`/solo/${quiz.id}`} className="quiz-mode">
               <span>Play Solo</span><small>Against the clock</small>
             </Link>
-            <Link href={`/study/${quiz.id}`} className="quiz-mode">
+            <Link prefetch={false} href={`/study/${quiz.id}`} className="quiz-mode">
               <span>Study Mode</span><small>At your own pace</small>
             </Link>
           </nav>

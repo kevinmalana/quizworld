@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase/client";
 import { useAuth } from "@/components/supabase-provider";
 import { useAsyncScope } from "@/lib/use-async-scope";
-import { calcLevel } from "@/components/study/study-session-panels";
+import { calcLevel } from "@/lib/study/levels";
 import { checkAndGrantAchievements } from "@/lib/achievements";
 import { buildLoginHref } from "@/lib/auth/redirects";
 import { createSingleFlight } from "@/lib/single-flight";

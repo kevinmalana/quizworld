@@ -21,6 +21,8 @@ async function entry(t: TestContext, path: string) {
     bundle: true, write: false, platform: 'browser', jsx: 'automatic',
     define: { 'process.env.NEXT_PUBLIC_GAME_ENGINE': '"phoenix"', 'process.env.NEXT_PUBLIC_GAME_SERVICE_URL': '"http://fixture.local"' },
     plugins: [{ name: 'router', setup(b) {
+      b.onResolve({filter: /\.css$/}, a => ({path: a.path, namespace: 'css'}));
+      b.onLoad({filter: /.*/, namespace: 'css'}, () => ({contents: '', loader: 'js'}));
       b.onResolve({filter: /^next\/(link|navigation)$/}, a => ({path: a.path, namespace: 'fixture'}));
       b.onLoad({filter: /.*/, namespace: 'fixture'}, a => ({resolveDir: process.cwd(), loader: 'jsx', contents:
         a.path === 'next/link' ? `export default function Link({href, children}) {return <a href={href}>{children}</a>}` : `

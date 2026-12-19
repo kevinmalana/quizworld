@@ -67,10 +67,10 @@ export default async function QuizLandingPage() {
           Browse hundreds of free quizzes on QuizWorld. Challenge your friends in a live game or study at your own pace — no sign-up needed to play.
         </p>
         <div style={{ display: "flex", gap: "1rem", justifyContent: "center", flexWrap: "wrap" }}>
-          <Link href="/join" className="btn btn-primary">
+          <Link prefetch={false} href="/join" className="btn btn-primary">
             🎮 Join a Live Game
           </Link>
-          <Link href="/explore" className="btn btn-secondary">
+          <Link prefetch={false} href="/explore" className="btn btn-secondary">
             🔍 Browse All Quizzes
           </Link>
         </div>
@@ -122,12 +122,14 @@ export default async function QuizLandingPage() {
 
                   <div className="explore-quiz-actions">
                     <Link
+                      prefetch={false}
                       href={`/quiz/${identifier}`}
                       className="btn btn-primary btn-compact"
                     >
                       🎮 Play
                     </Link>
                     <Link
+                      prefetch={false}
                       href={`/study/${identifier}`}
                       className="btn btn-secondary btn-compact"
                     >
@@ -168,6 +170,7 @@ export default async function QuizLandingPage() {
           { name: "Programming", slug: "programming" },
         ].map((cat) => (
           <Link
+            prefetch={false}
             key={cat.slug}
             href={`/explore/${cat.slug}`}
             className="card"
@@ -190,10 +193,10 @@ export default async function QuizLandingPage() {
 
       {/* More CTA */}
       <div style={{ textAlign: "center" }}>
-        <Link href="/explore" className="btn btn-secondary" style={{ marginRight: "1rem" }}>
+        <Link prefetch={false} href="/explore" className="btn btn-secondary" style={{ marginRight: "1rem" }}>
           View All Quizzes
         </Link>
-        <Link href="/create" className="btn btn-primary">
+        <Link prefetch={false} href="/create" className="btn btn-primary">
           ✨ Create a Free Quiz
         </Link>
       </div>

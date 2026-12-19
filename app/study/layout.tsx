@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import "@/styles/study.css";
 
 export const metadata: Metadata = {
   title: "Study Hall",
