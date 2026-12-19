@@ -4,10 +4,12 @@ import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { createClient } from "@/utils/supabase/server";
 import { CATEGORY_EMOJIS } from "@/lib/shared";
+import { buildStudySlugRedirect } from "@/lib/game/post-game-study";
 import StudyPageClient from "./StudyPageClient";
 
 interface PageProps {
   params: Promise<{ id: string }>;
+  searchParams?: Promise<Record<string, string | string[] | undefined>>;
 }
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -53,8 +55,9 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   };
 }
 
-export default async function StudyPage({ params }: PageProps) {
+export default async function StudyPage({ params, searchParams }: PageProps) {
   const { id } = await params;
+  const resolvedSearchParams = searchParams ? await searchParams : undefined;
   const supabase = await createClient();
 
   // Look the quiz up with the visitor's own session so owners and classroom
@@ -66,10 +69,10 @@ export default async function StudyPage({ params }: PageProps) {
   // Only a confirmed miss is a 404; a failed lookup falls through to the client.
   if (!error && !quiz) notFound();
 
-  // If accessed by UUID, redirect public quizzes to their slug URL
+  // If accessed by UUID, redirect public quizzes to their slug URL (preserving ?misses=).
   if (UUID_RE.test(id) && quiz?.is_public) {
     const slug = quiz.slug as string | null;
-    if (slug) redirect(`/study/${slug}`);
+    if (slug) redirect(buildStudySlugRedirect(slug, resolvedSearchParams?.misses));
   }
 
   return <StudyPageClient />;

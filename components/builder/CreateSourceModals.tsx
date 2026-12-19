@@ -1,7 +1,8 @@
 import { useEffect, useId, useState, useRef } from "react";
 import type { SourceType } from "@/components/builder/SourcePicker";
 import { extractTextFromFile, FileExtractionError } from "@/lib/file-extract";
-import type { AIGenerationOptions, AIDifficultyPreset, AITonePreset } from "@/lib/quiz-ai";
+import type { AIGenerationOptions, AIDifficultyPreset, AIQuizDraft, AITonePreset } from "@/lib/quiz-ai";
+import { ByoAiBridgeBody } from "@/components/builder/ByoAiModal";
 import { DEFAULT_AI_OPTIONS } from "@/lib/quiz-ai";
 
 export type AIQuestionCount = 5 | 10 | 20 | 30 | 50 | 65;
@@ -28,6 +29,7 @@ type SourceModalProps = {
   onAiGenerate: (sourceMode: "topic" | "document") => void;
   onPasteImport: () => void;
   onUrlFetch: () => void;
+  onByoDraftImport?: (draft: AIQuizDraft) => void;
 };
 
 export function CreateSourceModals({
@@ -50,6 +52,7 @@ export function CreateSourceModals({
   onAiGenerate,
   onPasteImport,
   onUrlFetch,
+  onByoDraftImport,
 }: SourceModalProps) {
   const accountNotice = !isSignedIn && <div role="status">
     <p>Sign in to use AI generation. Your input will be kept when you return.</p>
@@ -140,6 +143,21 @@ export function CreateSourceModals({
             {aiLoading ? "Generating…" : "Generate ✨"}
           </button>
         </ModalFooter>
+      </BuilderSourceModal>
+    );
+  }
+
+  if (sourceType === "byo-ai" && onByoDraftImport) {
+    return (
+      <BuilderSourceModal title="🔌 Plug In Your Own AI" onClose={onClose}>
+        <ByoAiBridgeBody
+          aiTopic={aiTopic}
+          aiCount={aiCount}
+          aiOptions={aiOptions}
+          onAiTopicChange={onAiTopicChange}
+          onAiCountChange={onAiCountChange}
+          onDraftImported={onByoDraftImport}
+        />
       </BuilderSourceModal>
     );
   }

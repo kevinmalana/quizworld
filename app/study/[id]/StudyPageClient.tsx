@@ -40,6 +40,7 @@ export default function StudyPageClient() {
   const [saved, setSaved] = useState(false);
   const saveInFlight = useRef(false);
   const recoveryLoaded = useRef(false);
+  const missesApplied = useRef(false);
   const advanceTimerRef = useRef<number | null>(null);
   const completedAttemptRef = useRef<{ result: SessionResult; mode: "flashcard" | "quickfire" } | null>(null);
   const [saving, setSaving]           = useState(false);
@@ -57,6 +58,7 @@ export default function StudyPageClient() {
   } | null>(null);
 
   useEffect(() => {
+    missesApplied.current = false;
     async function fetchQuiz() {
       const query = UUID_RE.test(quizId)
         ? supabase.from("quizzes").select("*, questions(*, answers(*))").eq("id", quizId).is("archived_at", null).single()
@@ -68,6 +70,22 @@ export default function StudyPageClient() {
           (a, b) => (a.order_index ?? 0) - (b.order_index ?? 0)
         );
         setQuiz({ ...data, questions: sorted });
+        if (!missesApplied.current && typeof window !== "undefined") {
+          const missesParam = new URLSearchParams(window.location.search).get("misses");
+          const missedIds = missesParam
+            ? new Set(missesParam.split(",").map((s) => s.trim()).filter(Boolean).slice(0, 50))
+            : null;
+          if (missedIds && missedIds.size > 0) {
+            const targeted = sorted.filter((q) => missedIds.has(q.id));
+            if (targeted.length > 0) {
+              missesApplied.current = true;
+              attemptIdRef.current = crypto.randomUUID();
+              submittedAnswersRef.current = [];
+              setQuestions(targeted);
+              setMode("quickfire");
+            }
+          }
+        }
       } else {
         console.error("Error loading quiz:", error);
       }
@@ -76,9 +94,10 @@ export default function StudyPageClient() {
     fetchQuiz();
   }, [quizId]);
 
-  // Sync active question list when mode changes (review uses questions set directly in startReviewRound)
+  // Sync active question list when mode changes (review & targeted misses preserve their question subset)
   useEffect(() => {
     if (!quiz || mode === "review") return;
+    if (missesApplied.current && mode === "quickfire") return;
     setQuestions(quiz.questions ?? []);
   }, [mode, quiz]);
 
@@ -158,7 +177,7 @@ export default function StudyPageClient() {
   };
 
   useEffect(() => {
-    if (!quiz || recoveryLoaded.current) return;
+    if (!quiz || recoveryLoaded.current || missesApplied.current) return;
     recoveryLoaded.current = true;
     try {
       const pending = JSON.parse(sessionStorage.getItem("qw_pending_study") || "null");
@@ -278,6 +297,7 @@ export default function StudyPageClient() {
 
   const resetSession = () => {
     if (saveInFlight.current) return;
+    missesApplied.current = false;
     clearAdvanceTimer();
     try { sessionStorage.removeItem("qw_pending_study"); } catch { /* optional storage */ }
     setSaved(false);

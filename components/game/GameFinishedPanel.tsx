@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { GameNotice } from "./GameNotice";
 import { TeamLeaderboard } from "./TeamLeaderboard";
@@ -9,6 +9,13 @@ import { formatAccuracy } from "@/lib/game/game-analytics";
 import type { GamePlayer } from "@/lib/game/session-normalizers";
 import type { Team } from "./TeamScoreBar";
 import { buildScoreShareText } from "@/lib/game/score-sharing";
+import {
+  buildBlindSpotsAiPrompt,
+  buildStageHighlightShareText,
+  formatMissesQueryParam,
+  type MissedQuestionRecord,
+} from "@/lib/game/post-game-study";
+import type { QuestionHistoryEntry } from "@/lib/game/session-normalizers";
 
 type GameSessionData = { quiz_id?: string };
 
@@ -36,6 +43,8 @@ export function GameFinishedPanel({
   myTeamId,
   currentPlayerId,
   onPlayAgain,
+  missedQuestions = [],
+  questionHistory = [],
 }: {
   notice: string | null;
   pin: string;
@@ -55,11 +64,56 @@ export function GameFinishedPanel({
   myTeamId?: string | null;
   currentPlayerId?: string | null;
   onPlayAgain?: () => void;
+  missedQuestions?: MissedQuestionRecord[];
+  questionHistory?: QuestionHistoryEntry[];
 }) {
   const aiAvailable = buildGameInsightsData(session, isHost) !== null;
   const ownResult = currentPlayerId ? leaderboard.find(player => player.id === currentPlayerId) : null;
   const quizId = (session as GameSessionData)?.quiz_id;
+  const quizTitle = typeof session?.quiz_title === "string" ? session.quiz_title : null;
+  const quizIsPublic = session?.quiz_is_public === true;
   const [shareCopied, setShareCopied] = useState(false);
+  const [blindSpotsCopied, setBlindSpotsCopied] = useState(false);
+  const [highlightCopied, setHighlightCopied] = useState(false);
+  const timersRef = useRef<number[]>([]);
+
+  useEffect(() => {
+    const timers = timersRef.current;
+    return () => {
+      for (const t of timers) window.clearTimeout(t);
+    };
+  }, []);
+
+  function copyWithFeedback(text: string, setFlag: (v: boolean) => void, ms: number) {
+    if (typeof navigator === "undefined" || !navigator.clipboard?.writeText) return;
+    navigator.clipboard.writeText(text).then(() => {
+      setFlag(true);
+      const id = window.setTimeout(() => setFlag(false), ms);
+      timersRef.current.push(id);
+    }).catch(() => {});
+  }
+
+  const missedIdsParam = formatMissesQueryParam(missedQuestions);
+  const stageHighlightText = isHost
+    ? buildStageHighlightShareText({
+        quizTitle,
+        quizUrl: quizId && quizIsPublic ? `https://www.quizworld.xyz/quiz/${quizId}` : "https://www.quizworld.xyz",
+        gameMode,
+        questionHistory,
+        playerCount: leaderboard.length,
+      })
+    : null;
+
+  function handleCopyBlindSpots() {
+    const prompt = buildBlindSpotsAiPrompt(quizTitle, missedQuestions);
+    if (!prompt) return;
+    copyWithFeedback(prompt, setBlindSpotsCopied, 2500);
+  }
+
+  function handleCopyStageHighlight() {
+    if (!stageHighlightText) return;
+    copyWithFeedback(stageHighlightText, setHighlightCopied, 2500);
+  }
 
   function handleShareScore() {
     const text = buildScoreShareText({
@@ -69,10 +123,7 @@ export function GameFinishedPanel({
       teams,
       myTeamId: myTeamId ?? null,
     });
-    navigator.clipboard.writeText(text).then(() => {
-      setShareCopied(true);
-      setTimeout(() => setShareCopied(false), 2000);
-    }).catch(() => {});
+    copyWithFeedback(text, setShareCopied, 2000);
   }
 
   // Survival: winner = last non-eliminated player (highest scorer among alive)
@@ -252,6 +303,24 @@ export function GameFinishedPanel({
           <hr className="game-finished-cta-divider" />
           <h3 className="game-finished-cta-heading">What&apos;s next?</h3>
           <div className="game-finished-cta-buttons">
+            {quizId && missedQuestions.length > 0 && (
+              <Link
+                href={`/study/${quizId}?misses=${encodeURIComponent(missedIdsParam)}`}
+                className="btn btn-primary btn-compact"
+              >
+                ⚡ Practice My {missedQuestions.length} Miss{missedQuestions.length === 1 ? "" : "es"}
+              </Link>
+            )}
+            {missedQuestions.length > 0 && (
+              <button type="button" onClick={handleCopyBlindSpots} className="btn btn-secondary btn-compact">
+                {blindSpotsCopied ? "✅ Prompt Copied!" : "🤖 Copy Blind Spots for My AI"}
+              </button>
+            )}
+            {stageHighlightText && (
+              <button type="button" onClick={handleCopyStageHighlight} className="btn btn-secondary btn-compact">
+                {highlightCopied ? "✅ Highlight Copied!" : "🔥 Copy Stage Highlight"}
+              </button>
+            )}
             {onPlayAgain && (
               <button onClick={onPlayAgain} className="btn btn-primary btn-compact">
                 🔄 Play Again
