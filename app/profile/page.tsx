@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { AccountDeletionRequest } from "@/components/profile/AccountDeletionRequest";
+import { ApiTokensSection } from "@/components/profile/ApiTokensSection";
 import { useEffect, useState } from "react";
 import { useAuth } from "@/components/supabase-provider";
 import { useRouter } from "next/navigation";
@@ -392,14 +393,7 @@ export default function ProfilePage() {
                 </div>
               </div>
               <div className="profile-account-body">
-                <input
-                  type="password"
-                  placeholder="New password"
-                  value={newPassword}
-                  onChange={e => setNewPassword(e.target.value)}
-                  className="profile-field-input"
-                  minLength={6}
-                />
+                <input type="password" placeholder="New password" value={newPassword} onChange={e => setNewPassword(e.target.value)} className="profile-field-input" minLength={6} />
                 {passwordMsg && (
                   <div className={passwordMsg === "Password changed!" ? "profile-msg profile-msg--success" : "profile-msg profile-msg--error"}>
                     {passwordMsg}
@@ -409,6 +403,7 @@ export default function ProfilePage() {
               </div>
             </div>
 
+            <ApiTokensSection />
             <div className="card profile-account-card profile-account-card--danger">
               <div className="profile-account-header">
                 <span className="profile-account-icon">⚠️</span>

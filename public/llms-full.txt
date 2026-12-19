@@ -1,0 +1,57 @@
+# QuizWorld — Full Agent & MCP Reference
+
+## Overview
+QuizWorld separates runtime authority cleanly:
+- **Next.js / Vercel (`https://www.quizworld.xyz`)**: Website, authoring, Study Hall, Solo Play, and the Remote MCP server (`POST /api/mcp`).
+- **Phoenix / Render**: Authoritative real-time multiplayer engine (6-digit PIN rooms, server clocks, answer locking, scoring, WebSockets).
+- **Supabase**: Durable quizzes, accounts, classrooms, groups, study completions, and game reports.
+
+## Connecting via MCP (Claude Desktop, Cursor, Hermes, Custom Agents)
+1. Sign in to QuizWorld and open `https://www.quizworld.xyz/profile` → **Account** → **Plug In Your AI (MCP Tokens)**.
+2. Create a scoped token (`qw_pat_...`) with only the scopes you need:
+   - `quizzes:read` — List your quizzes.
+   - `quizzes:write` — Create private quiz drafts from structured JSON.
+   - `rooms:host` — Generate pre-filled live room launch links for your quizzes.
+   - `reports:read:aggregate` — Read PII-free aggregate weak spots (`>= 5` players).
+3. Configure your MCP client with HTTP endpoint `https://www.quizworld.xyz/api/mcp` and header:
+   `Authorization: Bearer <your-qw_pat-token>`
+
+## Canonical Quiz Draft JSON Schema (`quizworld://schemas/quiz-draft`)
+Pass this object inside `create_quiz_from_source`'s `draft` argument:
+
+```json
+{
+  "title": "AWS Networking Traps",
+  "summary": "10 practical questions on VPC routing, NAT gateways, and security groups.",
+  "category": "Technology",
+  "questions": [
+    {
+      "text": "Which statement about AWS Security Groups is true?",
+      "question_type": "multiple_choice",
+      "time_limit": 20,
+      "points": 1000,
+      "difficulty": "medium",
+      "confidence": "high",
+      "explanation": "Security Groups are stateful: return traffic for allowed inbound requests is automatically permitted.",
+      "answers": [
+        { "text": "Security Groups are stateful and only support allow rules.", "is_correct": true },
+        { "text": "Security Groups support explicit deny rules evaluated in order.", "is_correct": false },
+        { "text": "Security Groups apply at the subnet level rather than ENI.", "is_correct": false },
+        { "text": "Security Groups require manual outbound rules for return traffic.", "is_correct": false }
+      ],
+      "citations": []
+    }
+  ]
+}
+```
+
+### Hallucination Hunter Format
+To build a **Hallucination Hunter** round on QuizWorld's standard Classic or Survival engine:
+- Put 1 verified true statement alongside 3 hyper-plausible AI hallucinations (or 1 AI hallucination alongside 3 verified facts).
+- Explain in `explanation` exactly why the bluffs are false.
+
+## Rate Limits & Safety Invariants
+- Per-token limit: 30 MCP requests/minute (fail-closed if quota storage is unavailable).
+- Request body ceiling: 256 KiB.
+- Drafts created via MCP are always private (`is_public: false`) to protect the public Explore library from unreviewed automated submissions.
+- Weak-spot reports suppress question-level stats when fewer than 5 players participated, and never expose player names, IDs, or avatars.

@@ -46,12 +46,14 @@ The compact navigation menu includes Friends, Classrooms, Groups and Achievement
 
 | Method | Route | Who can use it | Purpose |
 | --- | --- | --- | --- |
+| GET/POST/DELETE | `/api/account/tokens` | Signed-in | List, create, and revoke scoped Personal Access Tokens (`qw_pat_...`) for the Remote MCP server. |
 | GET | `/api/admin/overview` | Admin | Return aggregate counts for the admin dashboard. |
 | POST | `/api/ai-enrich` | Signed-in | Suggest explanations and difficulty ratings for quiz questions. |
 | POST | `/api/ai-game-insights` | Signed-in | Generate AI insights from game report input. |
 | POST | `/api/ai-presentation-draft` | Signed-in | Generate a draft slide deck from source material. |
 | POST | `/api/ai-source-draft` | Signed-in | Generate draft quiz questions from source material. |
 | POST | `/api/import-url` | Signed-in | Extract readable text from a URL. |
+| POST | `/api/mcp` | Scoped Bearer PAT (`qw_pat_...`) | Remote MCP JSON-RPC 2.0 server for external AI agents (quiz draft import, host launch links, PII-free weak-spot aggregates). |
 | GET | `/api/og` | Public | Generate Open Graph social preview images for quiz and study pages. |
 | POST | `/api/present/import-deck` | Signed-in | Convert an uploaded PPTX/PPT deck to PDF via LibreOffice, or return an uploaded PDF directly, as `application/pdf`. |
 | POST | `/api/present/import-pdf` | Signed-in | Upload a PDF to storage and return metadata for client-side slide rendering. |

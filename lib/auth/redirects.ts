@@ -60,8 +60,19 @@ export function peekPostLoginRedirect(storage: Pick<RedirectStorage, "getItem">,
   return normalizePostLoginRedirect(requested || stored);
 }
 
-export function prepareHostLogin(storage: RedirectStorage, quizId: string | null): string {
-  const next = quizId ? `/host?quiz=${encodeURIComponent(quizId)}` : "/host";
+export function prepareHostLogin(
+  storage: RedirectStorage,
+  quizId: string | null,
+  mode?: string | null,
+): string {
+  const params = new URLSearchParams();
+  if (quizId) params.set("quiz", quizId);
+  const normalizedMode = mode?.trim().toLowerCase();
+  if (normalizedMode === "classic" || normalizedMode === "survival" || normalizedMode === "team") {
+    params.set("mode", normalizedMode);
+  }
+  const query = params.toString();
+  const next = query ? `/host?${query}` : "/host";
   return buildLoginHref(rememberPostLoginRedirect(storage, next));
 }
 
