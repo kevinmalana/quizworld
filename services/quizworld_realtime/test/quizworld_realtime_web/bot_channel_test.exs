@@ -151,6 +151,7 @@ defmodule QuizworldRealtimeWeb.BotChannelTest do
       BotToken.sign(%{pin: pin, game_instance_id: "stale-id", role: "co_host", label: "Old"})
 
     {:ok, stale_sock} = connect(BotSocket, %{"token" => stale_token})
+
     assert {:error, %{reason: "session_replaced"}} =
              join(stale_sock, BotChannel, "bot_game:" <> pin)
   end

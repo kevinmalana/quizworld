@@ -653,6 +653,7 @@ defmodule QuizworldRealtime.Game do
         {:error, :extension_limit_reached}
       else
         now = DateTime.utc_now()
+
         base_deadline =
           case Map.get(game, :reveal_deadline_at) do
             %DateTime{} = dt ->

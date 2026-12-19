@@ -241,8 +241,10 @@ defmodule QuizworldRealtimeWeb.SessionController do
   defp format_error(:bots_not_allowed), do: "This room is Standard (No Bots)."
   defp format_error(:bot_limit_reached), do: "Maximum number of AI bots reached for this room."
   defp format_error(:invalid_bot_role), do: "Bot role must be bot_player or co_host."
+
   defp format_error(:extension_limit_reached),
     do: "Maximum reveal extensions reached for this round."
+
   defp format_error(:quiz_not_found), do: "Quiz not found."
   defp format_error(:quiz_forbidden), do: "You do not have permission to host this quiz."
   defp format_error(:quiz_unavailable), do: "Quiz data is temporarily unavailable."
