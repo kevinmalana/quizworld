@@ -1575,3 +1575,63 @@
   background: var(--accent);
   border-radius: 3px;
 }
+
+/* Zero-Key Plug In Your Own AI Bridge */
+.byo-ai-bridge {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+.byo-ai-bridge__intro {
+  font-size: 0.875rem;
+  color: var(--muted);
+  margin: 0;
+}
+.byo-ai-bridge__presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.byo-ai-bridge__field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+.byo-ai-bridge__copy-row,
+.byo-ai-bridge__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+.byo-ai-bridge__direct {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0.75rem;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--line);
+  background: var(--bg);
+}
+.byo-ai-bridge__direct-note {
+  font-size: 0.78rem;
+  color: var(--muted);
+  margin: 0;
+}
+.byo-ai-bridge__direct-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.5rem;
+}
+.byo-ai-bridge__status {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--success);
+  margin: 0;
+}
+@media (max-width: 520px) {
+  .byo-ai-bridge__direct-row {
+    grid-template-columns: 1fr;
+  }
+}

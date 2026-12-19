@@ -76,6 +76,11 @@ import {
 
 import { buildGameInsightsData } from "@/lib/game/game-insights-data";
 import { scorePopPoints } from "@/lib/game/score-pop";
+import {
+  readPlayerMissedQuestions,
+  recordPlayerRoundOutcome,
+  type MissedQuestionRecord,
+} from "@/lib/game/post-game-study";
 import { CountdownRing } from "@/components/game/CountdownRing";
 
 export default function GamePage() {
@@ -108,6 +113,7 @@ export default function GamePage() {
   const revealRequestLock = useRef(false);
   // Feature 6: Streak tracking
   const [playerStreaks, setPlayerStreaks] = useState<Record<string, number>>({});
+  const [missedQuestions, setMissedQuestions] = useState<MissedQuestionRecord[]>([]);
   // AI Summary
   const [aiSummary, setAiSummary] = useState<string | null>(null);
   const [aiSummaryLoading, setAiSummaryLoading] = useState(false);
@@ -344,6 +350,34 @@ export default function GamePage() {
       }
     }
   }, [gameStatus]);
+
+  // Track this player's own missed questions per game_instance_id for post-game QuickFire / BYO-AI study.
+  const gameInstanceId = typeof session?.game_instance_id === "string" ? session.game_instance_id : null;
+  useEffect(() => {
+    if (!gameInstanceId) return;
+    setMissedQuestions(readPlayerMissedQuestions(typeof sessionStorage !== "undefined" ? sessionStorage : null, gameInstanceId));
+  }, [gameInstanceId]);
+
+  useEffect(() => {
+    if (gameStatus !== "reveal" || !currentQuestion || currentQuestion.question_type === "poll") return;
+    if (!playerSession?.playerId || !gameInstanceId) return;
+    const myReveal = currentAnswers.find((a) => a.player_id === playerSession.playerId) ?? null;
+    const answers = currentQuestion.answers ?? [];
+    const correctOpt = answers.find((a) => a.is_correct);
+    const chosenOpt = myReveal ? answers.find((a) => a.id === myReveal.answer_id) : null;
+    const updated = recordPlayerRoundOutcome(
+      typeof sessionStorage !== "undefined" ? sessionStorage : null,
+      gameInstanceId,
+      {
+        questionId: currentQuestion.id,
+        text: currentQuestion.text,
+        chosenText: chosenOpt?.text ?? null,
+        correctText: correctOpt?.text ?? null,
+        isCorrect: Boolean(myReveal?.is_correct),
+      },
+    );
+    setMissedQuestions(updated);
+  }, [gameStatus, currentQuestion, currentAnswers, playerSession?.playerId, gameInstanceId]);
 
   // Feature 12: Tick sound in last 5 seconds
   useEffect(() => {
@@ -908,6 +942,8 @@ export default function GamePage() {
       eliminated={eliminated}
       myTeamId={myTeamId}
       currentPlayerId={playerSession?.playerId ?? null}
+      missedQuestions={missedQuestions}
+      questionHistory={questionHistory}
       onPlayAgain={() => {
         const quizId = (session as any)?.quiz_id ?? (session as any)?.quiz?.id;
         router.push(quizId ? `/host?quiz=${quizId}` : '/host');

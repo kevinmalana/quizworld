@@ -2,7 +2,7 @@
 
 import type { AIGenerationOptions } from "@/lib/quiz-ai";
 
-export type SourceType = "manual" | "paste" | "ai-topic" | "ai-url" | "ai-document";
+export type SourceType = "manual" | "paste" | "ai-topic" | "ai-url" | "ai-document" | "byo-ai";
 
 interface Props {
   onSelect: (type: SourceType) => void;
@@ -11,6 +11,7 @@ interface Props {
 
 const SOURCES = [
   { key: "manual" as const, icon: "✏️", title: "Start from Scratch", desc: "Build question by question." },
+  { key: "byo-ai" as const, icon: "🔌", title: "Plug In Your Own AI", desc: "Use ChatGPT, Claude, or Gemini — no API key needed, plus Hallucination Hunter mode." },
   { key: "ai-topic" as const, icon: "💡", title: "AI from Topic", desc: "Describe a topic, get a draft." },
   { key: "paste" as const, icon: "📋", title: "Paste Text", desc: "Paste notes, articles, or questions." },
   { key: "ai-url" as const, icon: "🔗", title: "AI from URL", desc: "Extract questions from a link." },

@@ -561,6 +561,7 @@ function CreatePageContent() {
           onAiGenerate={(sourceMode) => void handleAiGenerate(sourceMode)}
           onPasteImport={handlePasteImport}
           onUrlFetch={() => void handleUrlFetch()}
+          onByoDraftImport={(draft) => { setQuestions(aiDraftToQuestionData(draft)); setQuizTitle(draft.title || "AI Quiz"); setActiveIndex(0); setStep("builder"); setDraftState("dirty"); }}
         />
       </div>
     );
