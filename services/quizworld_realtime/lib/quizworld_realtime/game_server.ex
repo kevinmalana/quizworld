@@ -2,6 +2,7 @@ defmodule QuizworldRealtime.GameServer do
   use GenServer, restart: :transient
   require Logger
 
+  alias QuizworldRealtime.BotToken
   alias QuizworldRealtime.Game
   alias QuizworldRealtime.Games
   alias QuizworldRealtime.GameStore
@@ -26,6 +27,26 @@ defmodule QuizworldRealtime.GameServer do
 
   def host_token(pin), do: GenServer.call(via(pin), :host_token, 1_000)
   def join_player(pin, player), do: GenServer.call(via(pin), {:join_player, player}, 3_000)
+
+  def join_bot(pin, expected_instance_id, bot_attrs),
+    do: GenServer.call(via(pin), {:join_bot, expected_instance_id, bot_attrs}, 3_000)
+
+  def cohost_snapshot(pin), do: GenServer.call(via(pin), :cohost_snapshot, 3_000)
+
+  def mint_bot_invite(pin, host_token, attrs),
+    do: GenServer.call(via(pin), {:mint_bot_invite, host_token, attrs}, 3_000)
+
+  def post_cohost_commentary(pin, expected_instance_id, label, text),
+    do:
+      GenServer.call(
+        via(pin),
+        {:post_cohost_commentary, expected_instance_id, label, text},
+        3_000
+      )
+
+  def extend_reveal(pin, host_token),
+    do: GenServer.call(via(pin), {:extend_reveal, host_token}, 3_000)
+
   def start_game(pin, host_token), do: GenServer.call(via(pin), {:start_game, host_token}, 5_000)
 
   def reconnect_player(pin, player_id, player_token),
@@ -131,6 +152,96 @@ defmodule QuizworldRealtime.GameServer do
     reply_with_transition(Game.join_player(game, player), game)
   end
 
+  def handle_call({:join_bot, expected_instance_id, bot_attrs}, _from, game) do
+    if game.instance_id != expected_instance_id do
+      {:reply, {:error, :session_replaced}, game}
+    else
+      case Game.join_bot(game, bot_attrs) do
+        {:ok, same_game, player_token, player_id} ->
+          if Map.has_key?(game.players, player_id) do
+            snap = Game.snapshot(same_game, {:player, player_id}, snapshot_opts(same_game))
+            {:reply, {:ok, snap, player_token, player_id}, same_game}
+          else
+            reply_with_transition({:ok, same_game, player_token, player_id}, game)
+          end
+
+        result ->
+          reply_with_transition(result, game)
+      end
+    end
+  end
+
+  def handle_call(:cohost_snapshot, _from, game) do
+    Process.put(:cohost_active, true)
+    {:reply, {:ok, Game.cohost_snapshot(game)}, game}
+  end
+
+  def handle_call({:mint_bot_invite, host_token, attrs}, _from, game) do
+    role = Map.get(attrs, "role", "bot_player")
+    policy = Map.get(game, :room_policy, "no_bots")
+
+    cond do
+      Game.verify_host(game, host_token) != :ok ->
+        {:reply, {:error, :not_host}, game}
+
+      role not in ["bot_player", "co_host"] ->
+        {:reply, {:error, :invalid_bot_role}, game}
+
+      role == "bot_player" and policy == "no_bots" ->
+        {:reply, {:error, :bots_not_allowed}, game}
+
+      game.status == "finished" or (role == "bot_player" and game.status != "waiting") ->
+        {:reply, {:error, :session_closed}, game}
+
+      true ->
+        if role == "co_host", do: Process.put(:cohost_active, true)
+
+        token =
+          BotToken.sign(%{
+            pin: game.pin,
+            game_instance_id: game.instance_id,
+            role: role,
+            label: Map.get(attrs, "label"),
+            model: Map.get(attrs, "model")
+          })
+
+        {:reply, {:ok, %{bot_token: token, role: role, game_instance_id: game.instance_id}}, game}
+    end
+  end
+
+  def handle_call({:post_cohost_commentary, expected_instance_id, label, text}, _from, game) do
+    if game.instance_id != expected_instance_id do
+      {:reply, {:error, :session_replaced}, game}
+    else
+      case Game.record_cohost_commentary(game) do
+        {:ok, next_game} ->
+          persist_only(next_game)
+
+          event = %{
+            game_instance_id: next_game.instance_id,
+            question_index: next_game.current_question_index,
+            label: label,
+            text: text
+          }
+
+          Phoenix.PubSub.broadcast(
+            QuizworldRealtime.PubSub,
+            Games.host_topic(next_game.pin),
+            {:cohost_commentary, event}
+          )
+
+          {:reply, {:ok, %{sent: true}}, next_game}
+
+        {:error, reason} ->
+          {:reply, {:error, reason}, game}
+      end
+    end
+  end
+
+  def handle_call({:extend_reveal, host_token}, _from, game) do
+    reply_with_transition(Game.extend_reveal(game, host_token), game)
+  end
+
   def handle_call({:start_game, host_token}, _from, game) do
     reply_with_transition(Game.start(game, host_token), game)
   end
@@ -195,22 +306,25 @@ defmodule QuizworldRealtime.GameServer do
     end
   end
 
-  # Auto-advance timer fired after reveal — prevents game freeze if host disconnects
-  def handle_info({:auto_advance, question_index}, game) do
-    if game.status == "reveal" and game.current_question_index == question_index do
-      case Game.advance(game, Game.host_token(game)) do
-        {:ok, next_game} ->
-          next_game
-          |> prepare_next_game(game)
-          |> noreply_transition()
+  # Auto-advance timer fired after reveal — timer ref fenced against extend_reveal races
+  def handle_info(
+        {:timeout, ref, {:auto_advance, question_index}},
+        %Game{question_timer_ref: ref, status: "reveal", current_question_index: question_index} =
+          game
+      ) do
+    case Game.advance(game, Game.host_token(game)) do
+      {:ok, next_game} ->
+        next_game
+        |> prepare_next_game(game)
+        |> noreply_transition()
 
-        {:error, _reason} ->
-          {:noreply, game}
-      end
-    else
-      {:noreply, game}
+      {:error, _reason} ->
+        {:noreply, game}
     end
   end
+
+  def handle_info({:timeout, _stale_ref, {:auto_advance, _index}}, game), do: {:noreply, game}
+  def handle_info({:auto_advance, _index}, game), do: {:noreply, game}
 
   @impl true
   def handle_info(
@@ -391,10 +505,21 @@ defmodule QuizworldRealtime.GameServer do
         result_sync_attempts: game.result_sync_attempts || 0,
         result_sync_ref: nil
     }
+    |> normalize_bot_fields()
   end
 
   defp normalize_recovery_state(%Game{} = game) do
     %{game | result_sync_attempts: game.result_sync_attempts || 0}
+    |> normalize_bot_fields()
+  end
+
+  defp normalize_bot_fields(%Game{} = game) do
+    game
+    |> Map.put_new(:room_policy, "no_bots")
+    |> Map.put_new(:max_bots, 0)
+    |> Map.put_new(:reveal_extensions_used, 0)
+    |> Map.put_new(:reveal_deadline_at, nil)
+    |> Map.put_new(:cohost_commentary_rounds, MapSet.new())
   end
 
   # Only the Registry-owning actor may upgrade and persist recovered state.
@@ -425,6 +550,14 @@ defmodule QuizworldRealtime.GameServer do
       {:host_session_updated, host_snapshot}
     )
 
+    if scope != :host and Process.get(:cohost_active) == true do
+      Phoenix.PubSub.broadcast(
+        QuizworldRealtime.PubSub,
+        Games.cohost_topic(game.pin),
+        {:cohost_session_updated, Game.cohost_snapshot(game)}
+      )
+    end
+
     broadcast_player_results(game.pin, host_snapshot)
   end
 
@@ -445,6 +578,14 @@ defmodule QuizworldRealtime.GameServer do
       {:host_session_updated, host_snapshot}
     )
 
+    if Process.get(:cohost_active) == true do
+      Phoenix.PubSub.broadcast(
+        QuizworldRealtime.PubSub,
+        Games.cohost_topic(next_game.pin),
+        {:cohost_session_updated, Game.cohost_snapshot(next_game)}
+      )
+    end
+
     broadcast_player_results(next_game.pin, host_snapshot)
 
     {:noreply, next_game}
@@ -454,6 +595,13 @@ defmodule QuizworldRealtime.GameServer do
        when status in ["reveal", "finished"] do
     answers_by_player = Map.new(host_snapshot.current_answers, &{&1.player_id, &1})
     base_snapshot = Map.delete(host_snapshot, :question_history)
+
+    {scored_qids, correct_qids_by_player} =
+      if status == "finished" do
+        precompute_finished_misses(host_snapshot.question_history || [])
+      else
+        {nil, nil}
+      end
 
     Enum.each(host_snapshot.players, fn player ->
       own_answers =
@@ -467,6 +615,15 @@ defmodule QuizworldRealtime.GameServer do
         |> Map.put(:current_answers, own_answers)
         |> Map.put(:correct_counts, Map.take(host_snapshot.correct_counts, [player.id]))
 
+      player_snapshot =
+        if is_list(scored_qids) do
+          correct_set = Map.get(correct_qids_by_player, player.id, MapSet.new())
+          missed = Enum.reject(scored_qids, &MapSet.member?(correct_set, &1))
+          Map.put(player_snapshot, :own_missed_question_ids, missed)
+        else
+          player_snapshot
+        end
+
       Phoenix.PubSub.broadcast(
         QuizworldRealtime.PubSub,
         Games.player_topic(pin, player.id),
@@ -476,6 +633,30 @@ defmodule QuizworldRealtime.GameServer do
   end
 
   defp broadcast_player_results(_pin, _host_snapshot), do: :ok
+
+  defp precompute_finished_misses(history) do
+    scored_entries =
+      Enum.filter(history, fn entry ->
+        entry["question_type"] != "poll" and is_binary(entry["question_id"])
+      end)
+
+    scored_qids = Enum.map(scored_entries, & &1["question_id"])
+
+    correct_by_player =
+      Enum.reduce(scored_entries, %{}, fn entry, acc ->
+        qid = entry["question_id"]
+
+        Enum.reduce(entry["responses"] || [], acc, fn resp, inner ->
+          if resp["is_correct"] == true and is_binary(resp["player_id"]) do
+            Map.update(inner, resp["player_id"], MapSet.new([qid]), &MapSet.put(&1, qid))
+          else
+            inner
+          end
+        end)
+      end)
+
+    {scored_qids, correct_by_player}
+  end
 
   defp persist_snapshot(game, opts \\ []) do
     persist_only(game)
@@ -617,10 +798,19 @@ defmodule QuizworldRealtime.GameServer do
     Game.with_question_timer_ref(game, nil)
   end
 
-  # Schedule auto-advance: fires @auto_advance_ms after reveal
-  # Prevents game from freezing if host disconnects mid-game
+  # Schedule auto-advance using reveal_deadline_at (supports cumulative +15s extensions)
+  # Ref-fenced via :erlang.start_timer so stale messages can never advance after extend_reveal.
   defp schedule_auto_advance_timer(%Game{status: "reveal", current_question_index: index} = game) do
-    timer_ref = Process.send_after(self(), {:auto_advance, index}, @auto_advance_ms)
+    timeout_ms =
+      case Map.get(game, :reveal_deadline_at) do
+        %DateTime{} = deadline ->
+          max(DateTime.diff(deadline, DateTime.utc_now(), :millisecond), 0)
+
+        _ ->
+          @auto_advance_ms
+      end
+
+    timer_ref = :erlang.start_timer(timeout_ms, self(), {:auto_advance, index})
     %{game | question_timer_ref: timer_ref}
   end
 

@@ -639,8 +639,12 @@ defmodule QuizworldRealtime.GameTest do
     {:ok, active} = Game.start(game, Game.host_token(game))
     {:ok, answered} = Game.submit_answer(active, p1_id, p1_token, "a2", 400)
     {:ok, revealed} = Game.reveal_current_question(answered, Game.host_token(answered))
+    {:ok, active2} = Game.advance(revealed, Game.host_token(revealed))
+    {:ok, answered2} = Game.submit_answer(active2, p1_id, p1_token, "b1", 400)
+    {:ok, revealed2} = Game.reveal_current_question(answered2, Game.host_token(answered2))
+    {:ok, finished} = Game.advance(revealed2, Game.host_token(revealed2))
 
-    for state <- [active, answered, revealed] do
+    for state <- [active, answered, revealed, finished] do
       cache = Game.round_cache(state)
       host = Game.snapshot(state, :host)
 
@@ -653,5 +657,8 @@ defmodule QuizworldRealtime.GameTest do
         assert Game.snapshot(state, role, round_cache: cache) == expected
       end
     end
+
+    assert Game.snapshot(finished, {:player, p1_id}).own_missed_question_ids == []
+    assert Game.snapshot(finished, {:player, p2_id}).own_missed_question_ids == ["q1", "q2"]
   end
 end

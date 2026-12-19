@@ -80,6 +80,21 @@ defmodule QuizworldRealtimeWeb.GameChannel do
     {:noreply, socket}
   end
 
+  def handle_info(
+        {:cohost_commentary, payload},
+        %{assigns: %{role: role}} = socket
+      )
+      when role in [:host, :host_player] do
+    if Map.get(payload, :game_instance_id) == socket.assigns.game_instance_id do
+      push(socket, "cohost:commentary", payload)
+      {:noreply, socket}
+    else
+      {:stop, :normal, socket}
+    end
+  end
+
+  def handle_info({:cohost_commentary, _payload}, socket), do: {:noreply, socket}
+
   @impl true
   def handle_info({:player_session_updated, player_snapshot}, socket) do
     push(socket, "session:update", %{session: player_snapshot})
@@ -202,6 +217,14 @@ defmodule QuizworldRealtimeWeb.GameChannel do
     transition(
       socket.assigns.pin,
       fn -> Games.reveal_current_question(socket.assigns.pin, host_token) end,
+      socket
+    )
+  end
+
+  def handle_in("host:extend_reveal", %{"host_token" => host_token}, socket) do
+    transition(
+      socket.assigns.pin,
+      fn -> Games.extend_reveal(socket.assigns.pin, host_token) end,
       socket
     )
   end

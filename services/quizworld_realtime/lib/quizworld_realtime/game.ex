@@ -12,6 +12,11 @@ defmodule QuizworldRealtime.Game do
     :game_mode,
     :question_timer_ref,
     :cleanup_timer_ref,
+    room_policy: "no_bots",
+    max_bots: 0,
+    reveal_extensions_used: 0,
+    reveal_deadline_at: nil,
+    cohost_commentary_rounds: MapSet.new(),
     status: "waiting",
     current_question_index: -1,
     question_started_at: nil,
@@ -30,9 +35,13 @@ defmodule QuizworldRealtime.Game do
   ]
 
   @max_players 200
+  @max_reveal_extensions 3
+  @reveal_window_seconds 15
 
   def new(attrs) do
     now = DateTime.utc_now()
+    policy = normalize_room_policy(Map.get(attrs, "room_policy"))
+    max_bots = normalize_max_bots(policy, Map.get(attrs, "max_bots"))
 
     %__MODULE__{
       pin: fetch_string(attrs, "pin"),
@@ -43,6 +52,8 @@ defmodule QuizworldRealtime.Game do
       category: normalize_category(Map.get(attrs, "category")),
       questions: normalize_questions(Map.get(attrs, "questions", [])),
       game_mode: normalize_game_mode(Map.get(attrs, "game_mode")),
+      room_policy: policy,
+      max_bots: max_bots,
       created_at: now,
       updated_at: now,
       question_timer_ref: nil,
@@ -88,6 +99,10 @@ defmodule QuizworldRealtime.Game do
       quiz_id: game.quiz_id,
       category: game.category,
       game_mode: game.game_mode || "classic",
+      room_policy: Map.get(game, :room_policy, "no_bots"),
+      max_bots: Map.get(game, :max_bots, 0),
+      reveal_extensions_used: Map.get(game, :reveal_extensions_used, 0),
+      reveal_deadline_at: Map.get(game, :reveal_deadline_at),
       quiz: quiz_meta,
       status: game.status,
       current_question_index: game.current_question_index,
@@ -128,7 +143,7 @@ defmodule QuizworldRealtime.Game do
   defp sorted_public_players(players) do
     players
     |> Map.values()
-    |> Enum.map(&Map.drop(&1, [:player_token]))
+    |> Enum.map(&Map.drop(&1, [:player_token, :bot_jti]))
     |> Enum.sort_by(& &1.joined_at, fn left, right ->
       DateTime.compare(left, right) != :gt
     end)
@@ -201,6 +216,7 @@ defmodule QuizworldRealtime.Game do
 
       %{
         "index" => idx,
+        "question_id" => question["id"],
         "question_type" => question["question_type"],
         "text" => question["text"],
         "correct_answer_id" => if(correct_answer, do: correct_answer["id"], else: nil),
@@ -215,6 +231,7 @@ defmodule QuizworldRealtime.Game do
               "player_id" => pid,
               "nickname" => if(player, do: player.nickname, else: "Unknown"),
               "avatar" => if(player, do: Map.get(player, :avatar), else: nil),
+              "is_bot" => if(player, do: Map.get(player, :is_bot, false), else: false),
               "answer_id" => row.answer_id,
               "is_correct" => row.is_correct,
               "points_awarded" => row.points_awarded,
@@ -298,13 +315,96 @@ defmodule QuizworldRealtime.Game do
           %{}
       end
 
-    base
-    |> Map.put(:current_answers, own_answers)
-    |> Map.put(:correct_counts, player_correct_counts)
+    player_snapshot =
+      base
+      |> Map.put(:current_answers, own_answers)
+      |> Map.put(:correct_counts, player_correct_counts)
+
+    if game.status == "finished" do
+      missed =
+        for {question, _idx} <- scored_questions,
+            is_binary(question["id"]),
+            get_in(game.answers, [question["id"], player_id, :is_correct]) != true do
+          question["id"]
+        end
+
+      Map.put(player_snapshot, :own_missed_question_ids, missed)
+    else
+      player_snapshot
+    end
   end
 
   defp attach_role_fields(base, _game, _public, _current_answers, _scored_questions, _cache) do
     base
+  end
+
+  def cohost_snapshot(%__MODULE__{} = game) do
+    current_question = current_question(game)
+    current_question_id = if current_question, do: current_question["id"], else: nil
+    current_answers = Map.get(game.answers, current_question_id, %{})
+
+    question_summary =
+      if current_question do
+        counts =
+          current_answers
+          |> Map.values()
+          |> Enum.frequencies_by(& &1.answer_id)
+
+        answers =
+          Enum.map(current_question["answers"] || [], fn answer ->
+            base = %{"id" => answer["id"], "text" => answer["text"]}
+
+            if game.status in ["reveal", "finished"] do
+              base
+              |> Map.put("is_correct", Map.get(answer, "is_correct", false))
+              |> Map.put("count", Map.get(counts, answer["id"], 0))
+            else
+              base
+            end
+          end)
+
+        %{
+          "id" => current_question["id"],
+          "text" => current_question["text"],
+          "question_type" => current_question["question_type"],
+          "answers" => answers
+        }
+      else
+        nil
+      end
+
+    answered_count = map_size(current_answers)
+
+    correct_pct =
+      if game.status in ["reveal", "finished"] and answered_count > 0 and
+           not is_nil(current_question) and current_question["question_type"] != "poll" do
+        correct = current_answers |> Map.values() |> Enum.count(&(&1.is_correct == true))
+        round(correct * 100 / answered_count)
+      else
+        nil
+      end
+
+    bot_count =
+      game.players |> Map.values() |> Enum.count(&(Map.get(&1, :is_bot, false) == true))
+
+    # Strictly PII-free aggregate view: zero nicknames, player IDs, or avatars.
+    %{
+      game_instance_id: game.instance_id,
+      pin: game.pin,
+      status: game.status,
+      game_mode: game.game_mode || "classic",
+      room_policy: Map.get(game, :room_policy, "no_bots"),
+      reveal_extensions_used: Map.get(game, :reveal_extensions_used, 0),
+      reveal_deadline_at: Map.get(game, :reveal_deadline_at),
+      current_question_index: game.current_question_index,
+      total_questions: length(game.questions),
+      player_count: map_size(game.players),
+      bot_count: bot_count,
+      alive_count: map_size(game.players) - MapSet.size(game.eliminated),
+      answered_count: answered_count,
+      correct_pct: correct_pct,
+      current_question: question_summary
+    }
   end
 
   def snapshot_for_role(host_snapshot, role) when is_map(host_snapshot) do
@@ -320,11 +420,20 @@ defmodule QuizworldRealtime.Game do
       |> Enum.filter(&(&1.player_id == player_id))
       |> Enum.map(&shape_player_answer(&1, snapshot.status))
 
-    snapshot
-    |> Map.put(:current_answers, own_answers)
-    |> Map.put(:correct_counts, Map.take(snapshot.correct_counts, [player_id]))
-    |> Map.delete(:question_history)
-    |> hide_live_answer_counts()
+    missed = missed_question_ids_from_history(snapshot, player_id)
+
+    base =
+      snapshot
+      |> Map.put(:current_answers, own_answers)
+      |> Map.put(:correct_counts, Map.take(snapshot.correct_counts, [player_id]))
+      |> Map.delete(:question_history)
+      |> hide_live_answer_counts()
+
+    if is_list(missed) do
+      Map.put(base, :own_missed_question_ids, missed)
+    else
+      base
+    end
   end
 
   defp shape_snapshot(snapshot, _public) do
@@ -334,6 +443,23 @@ defmodule QuizworldRealtime.Game do
     |> Map.delete(:question_history)
     |> hide_live_answer_counts()
   end
+
+  defp missed_question_ids_from_history(
+         %{status: "finished", question_history: history},
+         player_id
+       )
+       when is_list(history) do
+    history
+    |> Enum.filter(fn entry ->
+      entry["question_type"] != "poll" and is_binary(entry["question_id"]) and
+        not Enum.any?(entry["responses"] || [], fn resp ->
+          resp["player_id"] == player_id and resp["is_correct"] == true
+        end)
+    end)
+    |> Enum.map(& &1["question_id"])
+  end
+
+  defp missed_question_ids_from_history(_snapshot, _player_id), do: nil
 
   defp shape_player_answer(answer, "active"), do: Map.take(answer, [:player_id, :answer_id])
   defp shape_player_answer(answer, _status), do: answer
@@ -377,6 +503,13 @@ defmodule QuizworldRealtime.Game do
 
   defp secure_equal?(_left, _right), do: false
 
+  def verify_host(%__MODULE__{host_token: expected}, candidate)
+      when is_binary(expected) and is_binary(candidate) do
+    if secure_equal?(expected, candidate), do: :ok, else: {:error, :not_host}
+  end
+
+  def verify_host(_game, _candidate), do: {:error, :not_host}
+
   def host_token(%__MODULE__{} = game), do: game.host_token
 
   def join_player(%__MODULE__{status: status}, _attrs) when status != "waiting" do
@@ -407,12 +540,139 @@ defmodule QuizworldRealtime.Game do
           nickname: nickname,
           avatar: blank_to_nil(Map.get(attrs, "avatar")),
           score: 0,
+          is_bot: false,
           player_token: player_token,
           joined_at: DateTime.utc_now()
         }
 
         {:ok, touch(%{game | players: Map.put(game.players, new_player_id, player)}),
          player_token, new_player_id}
+    end
+  end
+
+  def join_bot(%__MODULE__{} = game, attrs) do
+    bot_jti = blank_to_nil(Map.get(attrs, "bot_jti"))
+
+    case find_bot_by_jti(game, bot_jti) do
+      %{id: existing_id, player_token: existing_token} ->
+        {:ok, game, existing_token, existing_id}
+
+      nil ->
+        admit_new_bot(game, attrs, bot_jti)
+    end
+  end
+
+  defp find_bot_by_jti(_game, nil), do: nil
+
+  defp find_bot_by_jti(%__MODULE__{players: players}, bot_jti) do
+    players
+    |> Map.values()
+    |> Enum.find(fn player ->
+      Map.get(player, :is_bot, false) == true and Map.get(player, :bot_jti) == bot_jti
+    end)
+  end
+
+  defp admit_new_bot(%__MODULE__{status: status}, _attrs, _bot_jti) when status != "waiting" do
+    {:error, :session_closed}
+  end
+
+  defp admit_new_bot(%__MODULE__{} = game, attrs, bot_jti) do
+    policy = Map.get(game, :room_policy, "no_bots")
+    max_bots = Map.get(game, :max_bots, 0)
+
+    current_bots =
+      game.players |> Map.values() |> Enum.count(&(Map.get(&1, :is_bot, false) == true))
+
+    nickname = normalize_nickname(Map.get(attrs, "nickname"))
+
+    cond do
+      policy == "no_bots" or max_bots <= 0 ->
+        {:error, :bots_not_allowed}
+
+      map_size(game.players) >= @max_players ->
+        {:error, :game_full}
+
+      current_bots >= max_bots ->
+        {:error, :bot_limit_reached}
+
+      nickname == "" ->
+        {:error, :invalid_player}
+
+      nickname_taken?(game, nickname) ->
+        {:error, :nickname_taken}
+
+      true ->
+        player_token = token()
+        new_player_id = player_id()
+
+        player = %{
+          id: new_player_id,
+          nickname: nickname,
+          avatar: blank_to_nil(Map.get(attrs, "avatar")) || "🤖",
+          score: 0,
+          is_bot: true,
+          bot_jti: bot_jti,
+          agent_meta: %{
+            label: nickname,
+            model: blank_to_nil(Map.get(attrs, "model"))
+          },
+          player_token: player_token,
+          joined_at: DateTime.utc_now()
+        }
+
+        {:ok, touch(%{game | players: Map.put(game.players, new_player_id, player)}),
+         player_token, new_player_id}
+    end
+  end
+
+  def record_cohost_commentary(%__MODULE__{status: status} = game)
+      when status in ["waiting", "reveal"] do
+    round_key = {status, game.current_question_index}
+    rounds = Map.get(game, :cohost_commentary_rounds, MapSet.new())
+
+    if MapSet.member?(rounds, round_key) do
+      {:error, :already_commented_this_round}
+    else
+      next_game =
+        game
+        |> Map.put(:cohost_commentary_rounds, MapSet.put(rounds, round_key))
+        |> touch()
+
+      {:ok, next_game}
+    end
+  end
+
+  def record_cohost_commentary(%__MODULE__{}), do: {:error, :commentary_not_allowed_now}
+
+  def extend_reveal(%__MODULE__{} = game, host_token) do
+    with :ok <- verify_host(game, host_token),
+         :ok <- ensure_status(game, "reveal") do
+      used = Map.get(game, :reveal_extensions_used, 0)
+
+      if used >= @max_reveal_extensions do
+        {:error, :extension_limit_reached}
+      else
+        now = DateTime.utc_now()
+
+        base_deadline =
+          case Map.get(game, :reveal_deadline_at) do
+            %DateTime{} = dt ->
+              if DateTime.compare(dt, now) == :gt, do: dt, else: now
+
+            _ ->
+              now
+          end
+
+        next_deadline = DateTime.add(base_deadline, @reveal_window_seconds, :second)
+
+        next_game =
+          game
+          |> Map.put(:reveal_extensions_used, used + 1)
+          |> Map.put(:reveal_deadline_at, next_deadline)
+          |> touch()
+
+        {:ok, next_game}
+      end
     end
   end
 
@@ -646,15 +906,22 @@ defmodule QuizworldRealtime.Game do
           game.teams
         end
 
-      {:ok,
-       touch(%{
-         game
-         | status: "reveal",
-           players: next_players,
-           eliminated: next_eliminated,
-           teams: next_teams,
-           answers: Map.put(game.answers, question["id"], scored_rows)
-       })}
+      reveal_deadline = DateTime.add(DateTime.utc_now(), @reveal_window_seconds, :second)
+
+      next_game =
+        %{
+          game
+          | status: "reveal",
+            players: next_players,
+            eliminated: next_eliminated,
+            teams: next_teams,
+            answers: Map.put(game.answers, question["id"], scored_rows)
+        }
+        |> Map.put(:reveal_extensions_used, 0)
+        |> Map.put(:reveal_deadline_at, reveal_deadline)
+        |> touch()
+
+      {:ok, next_game}
     end
   end
 
@@ -696,20 +963,24 @@ defmodule QuizworldRealtime.Game do
       if game.current_question_index >= last_question_index or
            (game.game_mode == "survival" and alive_count < 2) do
         {:ok,
-         touch(%{
+         %{
            game
            | status: "finished",
              question_started_at: nil,
              result_sync_status: :pending
-         })}
+         }
+         |> Map.put(:reveal_deadline_at, nil)
+         |> touch()}
       else
         {:ok,
-         touch(%{
+         %{
            game
            | status: "active",
              current_question_index: game.current_question_index + 1,
              question_started_at: DateTime.utc_now()
-         })}
+         }
+         |> Map.put(:reveal_deadline_at, nil)
+         |> touch()}
       end
     end
   end
@@ -782,7 +1053,12 @@ defmodule QuizworldRealtime.Game do
     }
 
     if status in ["reveal", "finished"] do
-      Map.put(base, "is_correct", Map.get(answer, "is_correct", false))
+      revealed = Map.put(base, "is_correct", Map.get(answer, "is_correct", false))
+
+      case Map.get(answer, "why_wrong") do
+        note when is_binary(note) and note != "" -> Map.put(revealed, "why_wrong", note)
+        _ -> revealed
+      end
     else
       base
     end
@@ -849,6 +1125,7 @@ defmodule QuizworldRealtime.Game do
               "id" => fetch_string(answer, "id"),
               "text" => fetch_string(answer, "text"),
               "image_url" => Map.get(answer, "image_url"),
+              "why_wrong" => blank_to_nil(Map.get(answer, "why_wrong")),
               "is_correct" => question_type != "poll" and Map.get(answer, "is_correct", false)
             }
           end)
@@ -902,23 +1179,24 @@ defmodule QuizworldRealtime.Game do
     |> to_string()
   end
 
-  defp blank_to_nil(nil), do: nil
-
-  defp blank_to_nil(value) do
-    trimmed = String.trim(to_string(value))
+  defp blank_to_nil(value) when is_binary(value) do
+    trimmed = String.trim(value)
     if trimmed == "", do: nil, else: trimmed
   end
+
+  defp blank_to_nil(_value), do: nil
 
   defp player_id do
     "player_" <> Base.url_encode64(:crypto.strong_rand_bytes(9), padding: false)
   end
 
-  defp normalize_nickname(value) do
+  defp normalize_nickname(value) when is_binary(value) do
     value
-    |> to_string()
     |> String.trim()
     |> String.slice(0, 20)
   end
+
+  defp normalize_nickname(_value), do: ""
 
   defp nickname_taken?(%__MODULE__{players: players}, nickname) do
     normalized = String.downcase(nickname)
@@ -934,6 +1212,21 @@ defmodule QuizworldRealtime.Game do
   defp normalize_game_mode("survival"), do: "survival"
   defp normalize_game_mode("team"), do: "team"
   defp normalize_game_mode(_), do: "classic"
+
+  defp normalize_room_policy("bots_allowed"), do: "bots_allowed"
+  defp normalize_room_policy("bot_arena"), do: "bot_arena"
+  defp normalize_room_policy(_), do: "no_bots"
+
+  defp normalize_max_bots("no_bots", _requested), do: 0
+
+  defp normalize_max_bots(policy, requested) do
+    default = if policy == "bot_arena", do: 20, else: 5
+
+    case requested do
+      n when is_integer(n) and n > 0 -> min(n, 50)
+      _ -> default
+    end
+  end
 
   defp normalize_category(nil), do: nil
 

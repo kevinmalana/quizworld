@@ -30,8 +30,10 @@ defmodule QuizworldRealtimeWeb.Router do
     post("/sessions/:pin/ready", SessionController, :ready)
     post("/sessions/:pin/start", SessionController, :start)
     post("/sessions/:pin/reveal", SessionController, :reveal)
+    post("/sessions/:pin/extend_reveal", SessionController, :extend_reveal)
     post("/sessions/:pin/advance", SessionController, :advance)
     post("/sessions/:pin/answer", SessionController, :answer)
+    post("/sessions/:pin/bots/invite", SessionController, :invite_bot)
 
     get("/presentations/:id", PresentationController, :show)
     get("/presentations/:id/slides/:slide_id/activity", PresentationController, :activity)
