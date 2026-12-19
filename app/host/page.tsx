@@ -108,13 +108,13 @@ function HostPageContent() {
   const { user, loading } = useAuth();
   const searchParams = useSearchParams();
   const preSelectedId = searchParams.get("quiz");
-  const requestedMode = searchParams.get("mode")?.toLowerCase();
-  const initialMode = requestedMode === "survival" || requestedMode === "team" ? requestedMode : "classic";
+  const requestedMode = searchParams.get("mode")?.toLowerCase() ?? null;
+  const explicitMode = requestedMode === "classic" || requestedMode === "survival" || requestedMode === "team" ? requestedMode : null;
   if (loading) return <div className="container report-status">Loading...</div>;
-  return <HostSetup key={`${user?.id ?? "guest"}:${preSelectedId ?? ""}`} user={user} preSelectedId={preSelectedId} initialMode={initialMode} />;
+  return <HostSetup key={`${user?.id ?? "guest"}:${preSelectedId ?? ""}`} user={user} preSelectedId={preSelectedId} requestedMode={explicitMode} />;
 }
 
-function HostSetup({ user, preSelectedId, initialMode }: { user: ReturnType<typeof useAuth>["user"]; preSelectedId: string | null; initialMode: "classic" | "survival" | "team" }) {
+function HostSetup({ user, preSelectedId, requestedMode }: { user: ReturnType<typeof useAuth>["user"]; preSelectedId: string | null; requestedMode: "classic" | "survival" | "team" | null }) {
   const router = useRouter();
   const recentKey = `qw_recent_hosted:${user?.id}`;
   const [recentQuizIds] = useState<string[]>(() => {
@@ -139,10 +139,10 @@ function HostSetup({ user, preSelectedId, initialMode }: { user: ReturnType<type
   }, [launching]);
   const [error, setError] = useState("");
   const [section, setSection] = useState<"mine" | "recent" | "public">("mine");
-  const [gameMode, setGameMode] = useState<string>(initialMode);
+  const [gameMode, setGameMode] = useState<string>(requestedMode ?? "classic");
   useEffect(() => {
-    setGameMode(initialMode);
-  }, [initialMode]);
+    if (requestedMode) setGameMode(requestedMode);
+  }, [requestedMode]);
   const [playAsHost, setPlayAsHost] = useState(false);
   const [hostPlayerName, setHostPlayerName] = useState("");
   const [hostPlayerAvatar, setHostPlayerAvatar] = useState("🎮");
@@ -332,7 +332,7 @@ function HostSetup({ user, preSelectedId, initialMode }: { user: ReturnType<type
           <p className="join-subtitle">Bring everyone together with a quiz. You control when the first question starts.</p>
           {preSelectedId && <p className="entry-selection" role="status">Your quiz choice will follow you after sign-in.</p>}
           <button
-            onClick={() => { router.push(prepareHostLogin(sessionStorage, preSelectedId, initialMode)); }}
+            onClick={() => { router.push(prepareHostLogin(sessionStorage, preSelectedId, requestedMode)); }}
             className="btn btn-primary btn-lg btn-full mb-sm"
           >Sign In to Host</button>
           <Link href="/explore" className="btn btn-secondary btn-full">Browse Quizzes First</Link>

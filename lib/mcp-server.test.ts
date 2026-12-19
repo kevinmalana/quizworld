@@ -408,4 +408,6 @@ test("prepareHostLogin preserves mode parameter across sign-in redirect", () => 
   };
   const href = prepareHostLogin(storage, "11111111-1111-4111-8111-111111111111", "survival");
   assert.match(href, /mode%3Dsurvival/);
+  const defaultHref = prepareHostLogin(storage, "11111111-1111-4111-8111-111111111111", null);
+  assert.doesNotMatch(defaultHref, /mode/);
 });
