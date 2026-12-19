@@ -7,6 +7,7 @@ import { supabase } from "@/lib/supabase/client";
 import { useAsyncScope } from "@/lib/use-async-scope";
 import type { AIPresentationDraft, AIInteractionDensity, AIPresentationSourceMode } from "@/lib/presentation/ai-draft";
 import { useAuth } from "@/components/supabase-provider";
+import { buildLoginHref, rememberPostLoginRedirect } from "@/lib/auth/redirects";
 import { ImportDeckPanel } from "@/components/present/edit/import-deck-panel";
 
 type PresentationRow = {
@@ -216,7 +217,13 @@ export default function PresentPage() {
   const handleDelete = async (id: string) => {
     if (!window.confirm("Delete this presentation? This cannot be undone.")) return;
     setDeleteId(id);
-    await supabase.from("presentations").delete().eq("id", id);
+    setCreateError("");
+    const { error } = await supabase.from("presentations").delete().eq("id", id);
+    if (error) {
+      setCreateError("Could not delete that presentation. Please try again.");
+      setDeleteId(null);
+      return;
+    }
     setPresentations((prev) => prev.filter((p) => p.id !== id));
     setDeleteId(null);
   };
@@ -391,7 +398,11 @@ export default function PresentPage() {
           </button>
           <button
             onClick={() => {
-              if (!user) { sessionStorage.setItem("qw_post_login_redirect", "/present"); router.push("/login"); return; }
+              if (!user) {
+                rememberPostLoginRedirect(sessionStorage, "/present");
+                router.push(buildLoginHref("/present"));
+                return;
+              }
               setShowImport(true);
             }}
             className="btn btn-secondary"
@@ -406,7 +417,7 @@ export default function PresentPage() {
       {!user ? (
         <div className="card" style={{ padding: "2rem", textAlign: "center" }}>
           <p style={{ color: "var(--muted)", marginBottom: "1rem" }}>Sign in to see and manage your presentations</p>
-          <Link href="/login" className="btn btn-primary">Sign in</Link>
+          <Link href={buildLoginHref("/present")} className="btn btn-primary">Sign in</Link>
         </div>
       ) : presLoading || presentationsOwner !== user.id ? (
         <div style={{ color: "var(--muted)", textAlign: "center", padding: "2rem" }}>Loading presentations…</div>

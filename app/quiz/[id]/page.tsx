@@ -18,16 +18,16 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
 async function fetchQuiz(supabase: Awaited<ReturnType<typeof createClient>>, idOrSlug: string) {
   if (UUID_RE.test(idOrSlug)) {
-    return supabase.from("quizzes").select("*, questions(*)").eq("id", idOrSlug).eq("is_public", true).single();
+    return supabase.from("quizzes").select("*, questions(*)").eq("id", idOrSlug).eq("is_public", true).is("archived_at", null).single();
   }
-  return supabase.from("quizzes").select("*, questions(*)").eq("slug", idOrSlug).eq("is_public", true).single();
+  return supabase.from("quizzes").select("*, questions(*)").eq("slug", idOrSlug).eq("is_public", true).is("archived_at", null).single();
 }
 
 async function fetchQuizMeta(supabase: Awaited<ReturnType<typeof createClient>>, idOrSlug: string) {
   if (UUID_RE.test(idOrSlug)) {
-    return supabase.from("quizzes").select("id, slug, title, category, questions(id)").eq("id", idOrSlug).eq("is_public", true).single();
+    return supabase.from("quizzes").select("id, slug, title, category, questions(id)").eq("id", idOrSlug).eq("is_public", true).is("archived_at", null).single();
   }
-  return supabase.from("quizzes").select("id, slug, title, category, questions(id)").eq("slug", idOrSlug).eq("is_public", true).single();
+  return supabase.from("quizzes").select("id, slug, title, category, questions(id)").eq("slug", idOrSlug).eq("is_public", true).is("archived_at", null).single();
 }
 
 interface PageProps {
@@ -94,8 +94,8 @@ export default async function QuizDetailPage({ params }: PageProps) {
         .single()
     : { data: null };
 
-  const questions: { id: string; text: string }[] = Array.isArray(quiz.questions)
-    ? quiz.questions
+  const questions: { id: string; text: string; order_index?: number | null }[] = Array.isArray(quiz.questions)
+    ? [...quiz.questions].sort((a, b) => (a.order_index ?? 0) - (b.order_index ?? 0))
     : [];
   const previewQuestions = questions.slice(0, 3);
   const creatorName =

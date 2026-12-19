@@ -19,13 +19,22 @@ export function normalizePostLoginRedirect(value: string | null | undefined, fal
 
 export function rememberPostLoginRedirect(storage: RedirectStorage, next: string): string {
   const normalized = normalizePostLoginRedirect(next);
-  storage.setItem(REDIRECT_KEY, normalized);
+  try {
+    storage.setItem(REDIRECT_KEY, normalized);
+  } catch {
+    // Storage may be unavailable or restricted; callers still carry `next` in the URL.
+  }
   return normalized;
 }
 
 export function consumePostLoginRedirect(storage: RedirectStorage, requested?: string | null): string {
-  const stored = storage.getItem(REDIRECT_KEY);
-  storage.removeItem(REDIRECT_KEY);
+  let stored: string | null = null;
+  try {
+    stored = storage.getItem(REDIRECT_KEY);
+    storage.removeItem(REDIRECT_KEY);
+  } catch {
+    // Ignore storage access denials and fall back to the URL parameter/default.
+  }
   return normalizePostLoginRedirect(requested || stored);
 }
 
@@ -42,7 +51,13 @@ export function resolveLoginReturnParam(search: string): string | null {
 }
 
 export function peekPostLoginRedirect(storage: Pick<RedirectStorage, "getItem">, requested?: string | null): string {
-  return normalizePostLoginRedirect(requested || storage.getItem(REDIRECT_KEY));
+  let stored: string | null = null;
+  try {
+    stored = storage.getItem(REDIRECT_KEY);
+  } catch {
+    // Ignore storage access denials and fall back to the URL parameter/default.
+  }
+  return normalizePostLoginRedirect(requested || stored);
 }
 
 export function prepareHostLogin(storage: RedirectStorage, quizId: string | null): string {

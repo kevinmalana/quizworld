@@ -3,6 +3,7 @@
 import { useEffect, useState, useCallback, useRef } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase/client";
+import { buildLoginHref } from "@/lib/auth/redirects";
 
 import type { Slide, SlideType } from "@/lib/presentation/types";
 import { startPhoenixPresentation, writePresenterToken } from "@/lib/presentation/client";
@@ -183,7 +184,7 @@ export default function PresentationEditor() {
 
     if (!session?.access_token) {
       setPresenting(false);
-      router.push("/login");
+      router.push(buildLoginHref(`/present/${code}/edit`));
       return;
     }
 

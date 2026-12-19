@@ -6,7 +6,7 @@ Read the [domain context](../CONTEXT.md) before changing behavior and [product c
 
 - `app/globals.css`: foundation tokens (including the four `--play-*` answer colors), reset, existing cross-product utilities and global navigation/account controls.
 - `styles/primitives.css`: named small shared typography/form/navigation primitives.
-- `app/layout.tsx` loads the route styles: `styles/home.css` for Home, `styles/explore.css` for Explore and quiz detail, `styles/game.css` for live games, and `styles/solo.css` for timed Solo Play.
+- `app/layout.tsx` imports the shared and feature stylesheets globally, including `styles/home.css` for Home, `styles/explore.css` for Explore and quiz detail, `styles/game.css` for live games, and `styles/solo.css` for timed Solo Play.
 - `components/shared/subject-icon.tsx`: shared subject icons for discovery and quiz detail, with tones defined in `styles/explore.css`. `components/shared/topic-print.tsx` selects local artwork from `public/prints/` and falls back to the icon. Home links six illustrated topics.
 - `components/game/AnswerShape.tsx`: shared answer cues for live and solo. `components/game/CountdownRing.tsx` is shared by live and solo. The home sample is untimed.
 - `components/game/PlayerIdentityForm.tsx`: controlled, accessible identity form. It owns no auth or join request.

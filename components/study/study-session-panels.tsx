@@ -131,12 +131,14 @@ function ExplanationBox({ question, show }: { question: StudyQuestion; show: boo
 function AnswerGrid({
   question,
   advancing = false,
+  inactive = false,
   stopPropagation = false,
   showCorrect = false,
   onAnswer,
 }: {
   question: StudyQuestion;
   advancing?: boolean;
+  inactive?: boolean;
   stopPropagation?: boolean;
   showCorrect?: boolean;
   onAnswer: (correct: boolean, answerId: string) => void;
@@ -154,7 +156,8 @@ function AnswerGrid({
               if (stopPropagation) e.stopPropagation();
               onAnswer(answer.is_correct, answer.id);
             }}
-            disabled={advancing}
+            disabled={advancing || inactive}
+            tabIndex={inactive ? -1 : undefined}
             className={`study-answer-button${highlight ? " is-correct-reveal" : ""}`}
             style={{
               borderColor: stopPropagation ? s.border : "var(--line)",
@@ -261,22 +264,25 @@ export function FlashcardPanel({
 
       <div className="study-flashcard-perspective">
         <div
-          role={!isBack ? "button" : undefined}
-          aria-label={!isBack ? "Reveal answers" : undefined}
-          aria-disabled={!isBack ? advancing : undefined}
-          tabIndex={!isBack && !advancing ? 0 : -1}
-          onClick={(!isBack && !advancing) ? onFlip : undefined}
-          onKeyDown={(event) => {
-            if (!isBack && !advancing && (event.key === "Enter" || event.key === " ")) {
-              event.preventDefault();
-              onFlip();
-            }
-          }}
           className={`study-flashcard${advancing ? " is-advancing" : ""}`}
           style={{ transform: isBack ? "rotateY(180deg)" : "rotateY(0deg)", cursor: (!isBack && !advancing) ? "pointer" : "default" }}
         >
           {/* Front — question only */}
-          <div className="study-flashcard-face">
+          <div
+            className="study-flashcard-face"
+            role={!isBack ? "button" : undefined}
+            aria-label={!isBack ? "Reveal answers" : undefined}
+            aria-disabled={!isBack ? advancing : undefined}
+            aria-hidden={isBack}
+            tabIndex={!isBack && !advancing ? 0 : -1}
+            onClick={(!isBack && !advancing) ? onFlip : undefined}
+            onKeyDown={(event) => {
+              if (!isBack && !advancing && (event.key === "Enter" || event.key === " ")) {
+                event.preventDefault();
+                onFlip();
+              }
+            }}
+          >
             <div className="card study-flashcard-card study-flashcard-card--front">
               <div className="study-muted study-flashcard-count">Question {currentIndex + 1} of {totalQuestions}</div>
               {question.image_url && (
@@ -288,12 +294,12 @@ export function FlashcardPanel({
           </div>
 
           {/* Back — answer grid + explanation */}
-          <div className="study-flashcard-face study-flashcard-face--back">
+          <div className="study-flashcard-face study-flashcard-face--back" aria-hidden={!isBack}>
             <div className="card study-flashcard-card">
               <div className="study-flashcard-answer-title">
                 {answered ? (lastAnswerCorrect ? "✅ Nice work!" : "❌ Not quite") : "Select the correct answer:"}
               </div>
-              <AnswerGrid question={question} advancing={advancing} stopPropagation onAnswer={onAnswer} />
+              <AnswerGrid question={question} advancing={advancing} inactive={!isBack} stopPropagation onAnswer={onAnswer} />
               {answered && (
                 <ExplanationBox question={question} show />
               )}

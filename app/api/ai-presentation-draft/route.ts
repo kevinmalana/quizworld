@@ -1,4 +1,4 @@
-import { fetchAICompletion } from "@/lib/ai-provider";
+import { fetchAICompletion, isUpstreamAIProviderError } from "@/lib/ai-provider";
 import { NextRequest, NextResponse } from "next/server";
 
 import {
@@ -19,7 +19,13 @@ export async function POST(request: NextRequest) {
   if (rateLimitResponse) return rateLimitResponse;
 
   try {
-    const generationRequest = normalizeAIPresentationRequest(await request.json());
+    let rawBody: unknown;
+    try {
+      rawBody = await request.json();
+    } catch {
+      return NextResponse.json({ error: "Invalid JSON request body." }, { status: 400 });
+    }
+    const generationRequest = normalizeAIPresentationRequest(rawBody);
 
     const response = await fetchAICompletion({
         response_format: { type: "json_object" },
@@ -42,19 +48,18 @@ export async function POST(request: NextRequest) {
       choices?: Array<{ message?: { content?: string } }>;
     };
 
-    if (!response.ok) {
-      return NextResponse.json(
-        { error: payload.error?.message || "AI provider request failed." },
-        { status: 502 },
-      );
-    }
-
     const content = payload.choices?.[0]?.message?.content?.trim();
     if (!content) {
       return NextResponse.json({ error: "AI provider returned an empty response." }, { status: 502 });
     }
 
-    const draft = validateAIPresentationDraft(JSON.parse(sanitizeJsonString(content)));
+    let parsedContent: unknown;
+    try {
+      parsedContent = JSON.parse(sanitizeJsonString(content));
+    } catch {
+      return NextResponse.json({ error: "AI returned invalid presentation data." }, { status: 502 });
+    }
+    const draft = validateAIPresentationDraft(parsedContent);
     return NextResponse.json({ draft });
   } catch (error) {
     const message = error instanceof Error ? error.message : "AI generation failed.";
@@ -76,6 +81,10 @@ export async function POST(request: NextRequest) {
       message.startsWith("Slide ")
     ) {
       return NextResponse.json({ error: message }, { status: 422 });
+    }
+
+    if (isUpstreamAIProviderError(error)) {
+      return NextResponse.json({ error: message }, { status: 502 });
     }
 
     return NextResponse.json({ error: message }, { status: 500 });

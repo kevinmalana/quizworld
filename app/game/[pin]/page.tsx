@@ -106,6 +106,8 @@ export default function GamePage() {
   const [playerSessionReady, setPlayerSessionReady] = useState(false);
   const phaseTransitionLock = useRef(false);
   const revealRequestLock = useRef(false);
+  const revealedStreakKeyRef = useRef<string | null>(null);
+  const revealedFeedbackKeyRef = useRef<string | null>(null);
   // Feature 6: Streak tracking
   const [playerStreaks, setPlayerStreaks] = useState<Record<string, number>>({});
   // AI Summary
@@ -318,32 +320,55 @@ export default function GamePage() {
     return () => clearTimeout(timer);
   }, [phoenixChannelConnected, phoenixChannelConnectedOnce, loading, gameStatus]);
 
-  // Feature 6: Update streaks when reveal happens
+  // Feature 6: Update streaks and play reveal feedback once per revealed question,
+  // even when private answer rows arrive shortly after the phase transitions to reveal.
   useEffect(() => {
-    if (gameStatus !== "reveal" || !currentAnswers.length || currentQuestion?.question_type === "poll") return;
-    setPlayerStreaks(prev => {
-      const next = { ...prev };
-      for (const ans of currentAnswers) {
-        if (ans.is_correct) next[ans.player_id] = (next[ans.player_id] || 0) + 1;
-        else next[ans.player_id] = 0;
-      }
-      return next;
-    });
+    if (gameStatus !== "reveal" || !questionKey || currentQuestion?.question_type === "poll") return;
+
+    const myRevealAnswer = playerSession?.playerId
+      ? currentAnswers.find((a) => a.player_id === playerSession.playerId) ?? null
+      : null;
+
+    if (revealedStreakKeyRef.current !== questionKey && (isHost || currentAnswers.length > 0)) {
+      revealedStreakKeyRef.current = questionKey;
+      setPlayerStreaks((prev) => {
+        const next = { ...prev };
+        if (isHost) {
+          const byPlayer = new Map(currentAnswers.map((ans) => [ans.player_id, ans]));
+          for (const p of players) {
+            const ans = byPlayer.get(p.id);
+            next[p.id] = ans?.is_correct ? (prev[p.id] || 0) + 1 : 0;
+          }
+          for (const ans of currentAnswers) {
+            if (!(ans.player_id in next)) {
+              next[ans.player_id] = ans.is_correct ? (prev[ans.player_id] || 0) + 1 : 0;
+            }
+          }
+        } else {
+          for (const ans of currentAnswers) {
+            next[ans.player_id] = ans.is_correct ? (prev[ans.player_id] || 0) + 1 : 0;
+          }
+        }
+        return next;
+      });
+    }
+
     // Feature 12: Play correct/wrong sound + show feedback flash on reveal
-    if (ownAnswer) {
-      const correct = ownAnswer.is_correct;
+    if (myRevealAnswer && revealedFeedbackKeyRef.current !== questionKey) {
+      revealedFeedbackKeyRef.current = questionKey;
+      const correct = myRevealAnswer.is_correct;
       correct ? playCorrect() : playWrong();
       // Show correct/wrong flash NOW that Phoenix has confirmed the answer
       setAnswerFeedback(correct ? "correct" : "wrong");
       window.setTimeout(() => setAnswerFeedback(null), 1200);
       // Score pop on correct: echo the server's award, never a client estimate.
-      const pts = scorePopPoints(ownAnswer);
+      const pts = scorePopPoints(myRevealAnswer);
       if (pts !== null) {
         setScorePop(pts);
         window.setTimeout(() => setScorePop(null), 1500);
       }
     }
-  }, [gameStatus]);
+  }, [gameStatus, questionKey, currentAnswers, currentQuestion?.question_type, isHost, playerSession?.playerId, players, playCorrect, playWrong]);
 
   // Feature 12: Tick sound in last 5 seconds
   useEffect(() => {
