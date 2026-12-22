@@ -75,14 +75,32 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           </main>
           <CookieBanner />
           <footer className="site-footer">
-            <span>© {new Date().getFullYear()} QuizWorld</span>
-            <Link prefetch={false} href="/ai">Connect AI &amp; MCP</Link>
-            <Link prefetch={false} href="/explore">Explore</Link>
-            <Link prefetch={false} href="/kahoot-alternative">Kahoot Alternative</Link>
-            <Link prefetch={false} href="/aws-practice-test">AWS Practice Test</Link>
-            <a href="/llms.txt">llms.txt</a>
-            <Link prefetch={false} href="/terms">Terms of Service</Link>
-            <Link prefetch={false} href="/privacy">Privacy Policy</Link>
+            <div className="container site-footer-inner">
+              <p className="site-footer-brand">QuizWorld</p>
+              <nav aria-label="Play">
+                <strong>Play</strong>
+                <Link prefetch={false} href="/explore">Explore</Link>
+                <Link prefetch={false} href="/study">Study</Link>
+                <Link prefetch={false} href="/quiz">Free Quizzes</Link>
+              </nav>
+              <nav aria-label="Make">
+                <strong>Make</strong>
+                <Link prefetch={false} href="/present">Present</Link>
+                <Link prefetch={false} href="/classrooms">Classrooms</Link>
+                <Link prefetch={false} href="/ai">Connect AI &amp; MCP</Link>
+              </nav>
+              <nav aria-label="Learn more">
+                <strong>Learn more</strong>
+                <Link prefetch={false} href="/kahoot-alternative">Kahoot Alternative</Link>
+                <Link prefetch={false} href="/aws-practice-test">AWS Practice Test</Link>
+                <a href="/llms.txt">llms.txt</a>
+              </nav>
+            </div>
+            <div className="container site-footer-legal">
+              <span>© {new Date().getFullYear()} QuizWorld</span>
+              <Link prefetch={false} href="/terms">Terms of Service</Link>
+              <Link prefetch={false} href="/privacy">Privacy Policy</Link>
+            </div>
           </footer>
         </AuthProvider>
       </body>

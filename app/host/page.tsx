@@ -1,5 +1,6 @@
 "use client";
 
+import { AnswerShape } from "@/components/game/AnswerShape";
 import Link from "next/link";
 import { prepareHostLogin } from "@/lib/auth/redirects";
 import { Suspense, useEffect, useLayoutEffect, useState, useRef } from "react";
@@ -328,23 +329,27 @@ function HostSetup({ user, preSelectedId, requestedMode }: { user: ReturnType<ty
 
   if (!user) {
     return (
-      <div className="container join-shell">
-        <div className="card join-card">
-          <p className="entry-eyebrow">Your room. Your pace.</p>
-          <h1 className="font-display join-title">Host a Live Game</h1>
-          <p className="join-subtitle">Bring everyone together with a quiz. You control when the first question starts.</p>
-          {preSelectedId && <p className="entry-selection" role="status">Your quiz choice will follow you after sign-in.</p>}
-          <button
-            onClick={() => { router.push(prepareHostLogin(sessionStorage, preSelectedId, requestedMode)); }}
-            className="btn btn-primary btn-lg btn-full mb-sm"
-          >Sign In to Host</button>
-          <Link href="/explore" className="btn btn-secondary btn-full">Browse Quizzes First</Link>
-          <ol className="entry-steps" aria-label="How hosting works">
-            <li><strong>Sign in & choose a quiz</strong><span>Use your selection or find another quiz.</span></li>
-            <li><strong>Set up your lobby</strong><span>Choose a mode. Host the show or play along.</span></li>
-            <li><strong>Invite your players</strong><span>Share the PIN. Players need no account.</span></li>
+      <div className="host-entry">
+        <div className="container host-entry-grid">
+          <div>
+            <h1 className="font-display">Host a Live Game</h1>
+            <p className="host-entry-lede">Put the questions on your screen and let everyone answer on their phone. Hosting is free with an account.</p>
+            {preSelectedId && <p className="entry-selection" role="status">Your quiz choice will follow you after sign-in.</p>}
+            <div className="host-entry-actions">
+              <button
+                onClick={() => { router.push(prepareHostLogin(sessionStorage, preSelectedId, requestedMode)); }}
+                className="btn btn-lg host-entry-primary"
+              >Sign In to Host</button>
+              <Link href="/explore" className="btn btn-lg host-entry-secondary">Browse Quizzes First</Link>
+            </div>
+            <p className="host-entry-note">New here? You can create your account on the next screen. To try a quiz without one, choose Play solo in the library.</p>
+          </div>
+          <ol className="host-entry-steps" aria-label="How hosting works">
+            <li className="is-triangle"><AnswerShape shape="triangle" /><strong>Choose a quiz</strong><span>Use one from the library or one you made.</span></li>
+            <li className="is-diamond"><AnswerShape shape="diamond" /><strong>Set the mode</strong><span>Play Classic, Survival or Team Battle. Run the show or join in.</span></li>
+            <li className="is-circle"><AnswerShape shape="circle" /><strong>Share the PIN</strong><span>Players join in their browser and need no account.</span></li>
+            <li className="is-square"><AnswerShape shape="square" /><strong>Press start</strong><span>Opening a lobby does not start the game.</span></li>
           </ol>
-          <p className="entry-reassurance">Opening a lobby does not start the game.</p>
         </div>
       </div>
     );

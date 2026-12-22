@@ -38,5 +38,5 @@ test('library search is labelled and can be cleared without losing sort controls
   await page.keyboard.press('Enter');
   await expect(search).toHaveValue('');
   await expect(search).toBeFocused();
-  await expect(page.getByRole('button', { name: /Most Played/ })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('button', { name: 'Featured', exact: true })).toHaveAttribute('aria-pressed', 'true');
 });

@@ -8,18 +8,21 @@ test.beforeEach(async ({ page, baseURL }) => {
   await page.route('**/api/sessions**', route => route.abort());
 });
 
-test('quiz cards prioritize hosting and preview while retaining solo, study and share', async ({ page }) => {
+test('quiz cards offer hosting and solo directly while retaining details, study and share', async ({ page }) => {
   await page.goto('/explore', { waitUntil: 'networkidle' });
   const card = page.locator('.explore-quiz-card').first();
   await expect(card).toBeVisible();
   await expect(card).toContainText('Local UX fixture quiz');
   const hostHref = await card.getByRole('link', { name: 'Host', exact: true }).getAttribute('href');
-  const detailHref = await card.getByRole('link', { name: 'View details', exact: true }).getAttribute('href');
-  await expect(card.getByRole('link', { name: /Play solo/ })).not.toBeVisible();
+  const detailHref = await card.locator('.explore-quiz-title a').getAttribute('href');
+  const details = card.getByRole('link', { name: 'View details', exact: true });
+  await expect(card.getByRole('link', { name: 'Play solo', exact: true })).toBeVisible();
+  await expect(card.getByRole('link', { name: 'Play solo', exact: true })).toHaveAttribute('href', hostHref!.replace('/host?quiz=', '/solo/'));
+  await expect(details).not.toBeVisible();
   const options = card.getByText('More options', { exact: true });
   await options.focus();
   await page.keyboard.press('Enter');
-  await expect(card.getByRole('link', { name: 'Play solo', exact: true })).toHaveAttribute('href', hostHref!.replace('/host?quiz=', '/solo/'));
+  await expect(details).toHaveAttribute('href', detailHref!);
   await expect(card.getByRole('link', { name: 'Study', exact: true })).toHaveAttribute('href', detailHref!.replace('/quiz/', '/study/'));
   await expect(card.getByRole('button', { name: 'Share', exact: true })).toBeVisible();
   const actionGap = await options.evaluate(summary => {
@@ -28,11 +31,11 @@ test('quiz cards prioritize hosting and preview while retaining solo, study and 
   });
   expect(actionGap).toBeGreaterThanOrEqual(8);
   await page.keyboard.press('Tab');
-  await expect(card.getByRole('link', { name: 'Play solo', exact: true })).toBeFocused();
+  await expect(details).toBeFocused();
   await page.keyboard.press('Shift+Tab');
   await expect(options).toBeFocused();
   await options.press('Enter');
-  await expect(card.getByRole('link', { name: 'Play solo', exact: true })).not.toBeVisible();
+  await expect(details).not.toBeVisible();
   await expect(options).toBeFocused();
 });
 

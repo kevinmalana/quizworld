@@ -35,6 +35,8 @@ test('a picture round gives feedback and replays without joining or losing the P
   const pin = page.getByRole('textbox',{name:'Game PIN',exact:true});
   await pin.fill('123456');
   const sample = page.getByRole('region', {name:'Picture round'});
+  // Host and Create come first on a phone; the whole round must still fit one screen.
+  await sample.evaluate(el => el.scrollIntoView({block:'center'}));
   await expect(sample).toBeInViewport({ratio:1});
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
   await expect(sample.getByRole('button',{name:'China'})).toBeInViewport({ratio:1});
