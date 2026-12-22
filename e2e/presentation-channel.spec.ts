@@ -194,7 +194,7 @@ test.describe('Present: Refactoring Safety', () => {
     await page.goto('/');
     await page.waitForLoadState('networkidle');
     // Nav link to present should work
-    const presentLink = page.locator('a[href="/present"]');
+    const presentLink = page.getByLabel('Primary navigation').getByRole('link', { name: 'Present', exact: true });
     if (await presentLink.isVisible()) {
       await presentLink.click();
       // Wait for URL change rather than networkidle (present page has async Supabase fetches)
