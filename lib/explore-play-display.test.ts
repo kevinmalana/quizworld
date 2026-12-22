@@ -3,11 +3,9 @@ import test from "node:test";
 import { createRequire } from "node:module";
 import { build } from "esbuild";
 
-import { PLAY_COUNTER_PROVENANCE } from "./catalog-metrics";
-
 // Renders the real ExploreQuizCard (only next/link is stubbed as <a>, matching
-// the repo's established esbuild render pattern) to prove the catalog surfaces
-// the play counter with its provenance instead of implying verified usage.
+// the repo's established esbuild render pattern) to prove the catalog never
+// shows the seeded play counter and offers live and solo play directly.
 async function renderExploreCard(quiz: Record<string, unknown>): Promise<string> {
   const bundle = await build({
     stdin: {
@@ -56,13 +54,15 @@ const SEEDED_QUIZ = {
   creator_display_name: "Fixture Author",
 };
 
-test("explore cards format the seeded play count through the shared metric source", async () => {
+test("explore cards never show the seeded play counter", async () => {
   const html = await renderExploreCard(SEEDED_QUIZ);
-  assert.match(html, /3,417 plays/);
+  assert.doesNotMatch(html, /3,?417|plays/);
+  assert.match(html, /12 questions/);
 });
 
-test("explore cards disclose the community-counter provenance on the play metric", async () => {
+test("explore cards offer hosting and solo play without opening a menu", async () => {
   const html = await renderExploreCard(SEEDED_QUIZ);
-  assert.ok(html.includes(PLAY_COUNTER_PROVENANCE), "card must carry the shared provenance text");
-  assert.match(html, /not a verified completion count/);
+  const visible = html.slice(0, html.indexOf("<details"));
+  assert.match(visible, /href="\/host\?quiz=card-fixture-1"[^>]*>Host</);
+  assert.match(visible, /href="\/solo\/card-fixture-1"[^>]*>Play solo</);
 });

@@ -388,9 +388,9 @@ button { font-family: inherit; }
 }
 
 .nav-inner {
-  max-width: 1200px;
+  max-width: 1248px;
   margin: 0 auto;
-  padding: 0 1.25rem;
+  padding: 0 clamp(1.25rem, 3.75vw, 1.5rem);
   height: 100%;
   display: flex;
   align-items: center;
@@ -398,15 +398,27 @@ button { font-family: inherit; }
   gap: 1rem;
 }
 
+/* The home, library and host entry open on the ink stage, so the bar joins it. */
+.nav-header--stage { background: #0d1d41; border-color: transparent !important; box-shadow: none !important; }
+.nav-header--stage :is(.logo-quiz, .logo-world, .nav-item, .nav-signin, .nav-icon-btn) { color: #fff; }
+.nav-header--stage .nav-item { opacity: 1; }
+.nav-header--stage :is(.nav-item, .nav-icon-btn, .nav-signin):hover { background: #ffffff1f; color: #fff; }
+.nav-header--stage .nav-item.active { background: #ffffff26; color: #fff; }
+/* Outlined here: lime belongs to the one main action on the stage below. */
+.nav-header--stage .nav-item-create, .nav-header--stage .nav-item-create.active { background: none; color: #fff; box-shadow: inset 0 0 0 2px #ffffff75; }
+.nav-header--stage .hamburger { background: none; border-color: #ffffff70; }
+.nav-header--stage .hamburger span { background: #fff; }
+.nav-header--stage :focus-visible { outline: 3px solid var(--signal); outline-offset: 2px; }
+.nav-signin { padding: .5rem .9rem; font-size: .92rem; }
 .nav-logo {
   font-family: var(--font-display);
-  font-size: 1.5rem;
+  font-size: 1.6rem;
   font-weight: 800;
+  letter-spacing: -.032em;
   text-decoration: none;
   display: flex;
   align-items: baseline;
   line-height: 1;
-  gap: 1px;
 }
 .logo-quiz { color: var(--ink); }
 .logo-world { color: var(--ink); }
@@ -1212,17 +1224,28 @@ body.qw-present-live-route main {
   margin-bottom: 2rem;
 }
 
-.entry-eyebrow { color: var(--muted); font-size: .75rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; margin-bottom: 1rem; }
+.host-entry { min-height: calc(100dvh - var(--nav-height)); display: grid; align-items: center; color: #fff; background: radial-gradient(52rem 38rem at 85% 40%, #2a4fd0, transparent 72%), #0d1d41; }
+.host-entry-grid { width: 100%; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, .95fr); align-items: center; gap: clamp(2rem, 6vw, 6rem); padding-block: clamp(1.75rem, 6vw, 5rem); }
+.host-entry h1 { font-size: clamp(2.7rem, 6.6vw, 6rem); font-weight: 800; line-height: .94; letter-spacing: -.032em; }
+.host-entry-lede { max-width: 31rem; margin: 1.1rem 0 1.4rem; color: #c9d5ef; font-size: clamp(1.02rem, 1.4vw, 1.25rem); line-height: 1.5; }
+.host-entry-actions { display: flex; flex-wrap: wrap; gap: .7rem; }
+.host-entry-primary, .host-entry-primary:hover { background: var(--signal); color: var(--ink); }
+.host-entry-secondary { color: #fff; border: 2px solid #ffffff75; }
+.host-entry-secondary:hover { background: #ffffff1f; border-color: #fff; }
+.host-entry .btn:focus-visible { outline: 3px solid var(--signal); outline-offset: 4px; }
+.host-entry-note { max-width: 30rem; margin-top: 1rem; color: #dfe7f8; font-size: .92rem; }
+.host-entry-steps { list-style: none; display: grid; grid-template-columns: 1fr 1fr; gap: .75rem; }
+.host-entry-steps li { display: grid; align-content: end; min-height: clamp(150px, 16vw, 225px); padding: 1.2rem; border-radius: 22px; box-shadow: inset 0 -6px 0 #00000026; color: #fff; }
+.host-entry-steps .is-triangle { background: var(--play-red); } .host-entry-steps .is-diamond { background: var(--play-blue); }
+.host-entry-steps .is-circle { background: var(--play-amber); color: var(--ink); } .host-entry-steps .is-square { background: var(--play-green); }
+.host-entry-steps .answer-shape { width: 30px; height: 30px; fill: currentColor; margin-bottom: auto; }
+.host-entry-steps strong { margin-top: 1rem; font: 800 clamp(1.15rem, 1.9vw, 1.6rem)/1.1 var(--font-display); letter-spacing: -.03em; }
+.host-entry-steps span { margin-top: .3rem; font-size: .92rem; line-height: 1.35; }
+@media (max-width: 860px) { .host-entry-grid { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 520px) { .host-entry-actions .btn { width: 100%; } .host-entry-steps { gap: .5rem; } .host-entry-steps li { padding: .9rem; border-radius: 17px; } }
 .entry-help { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .25rem 1rem; margin-top: 1rem; color: var(--muted); font-size: .8125rem; }
 .entry-help a { min-height: 44px; display: inline-flex; align-items: center; text-decoration: underline; text-underline-offset: 3px; }
 .entry-selection { background: var(--signal); color: var(--ink); border-radius: 8px; padding: .75rem 1rem; font-size: .875rem; margin-bottom: 1.25rem; }
-.entry-steps { list-style: decimal-leading-zero; padding: 1.25rem 0 0 1.75rem; display: grid; gap: 1rem; margin-block: 1.5rem 1.25rem; border-top: 1px solid var(--line); }
-.entry-steps li { padding-left: .35rem; }
-.entry-steps li::marker { font-size: .75rem; font-weight: 700; color: var(--muted); }
-.entry-steps strong, .entry-steps span { display: block; }
-.entry-steps strong { font-size: .9375rem; }
-.entry-steps span, .entry-reassurance { color: var(--muted); font-size: .8125rem; }
-.entry-reassurance { margin-bottom: 1.25rem; }
 
 .join-pin-label {
   font-size: 0.875rem;
@@ -2099,7 +2122,7 @@ body.qw-present-live-route main {
 
 /* ── Quiz detail page ──────────────────────────────────────────────────── */
 .quiz-detail-container {
-  max-width: 1200px;
+  max-width: 1248px;
   padding-top: 2rem;
   padding-bottom: 3rem;
 }
@@ -2175,7 +2198,11 @@ a[href] {
   align-items: center;
 }
 
-.cookie-settings { padding: .5rem; text-align: center; }
+/* Sits directly on top of the footer and reads as its first row. */
+.cookie-settings { background: #0d1d41; padding: .5rem max(1.25rem, calc((100% - 1200px) / 2)) 0; }
+.cookie-settings .btn { padding-inline: 0; border: 0; background: none; box-shadow: none; color: #c9d5ef; font-size: .88rem; font-weight: 500; text-decoration: underline; text-underline-offset: .25rem; }
+.cookie-settings .btn:hover { background: none; color: #fff; }
+.cookie-settings .btn:focus-visible { outline: 3px solid var(--signal); outline-offset: 2px; }
 .cookie-notice {
   width: min(720px, calc(100% - 2rem));
   margin: 1rem auto;
@@ -2241,9 +2268,17 @@ a[href] {
 .qr-code { display: block; background: #fff; overflow: hidden; overflow-wrap: anywhere; font-size: 0.7rem; line-height: 1.2; border-radius: 24px; border: 1px solid var(--line); box-shadow: 0 14px 40px rgba(15,23,42,0.1); }
 .qr-code-sm { border-radius: 10px; border-width: 1.5px; box-shadow: var(--shadow-sm); }
 .qr-code svg { display: block; width: 100%; height: 100%; }
-.site-footer { border-top: 1px solid var(--line); padding: 1.5rem 1rem; text-align: center; font-size: 0.8125rem; color: var(--muted); display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 0.35rem 1.25rem; }
-.site-footer a { color: var(--muted); text-decoration: none; }
-.site-footer a:hover { color: var(--ink); text-decoration: underline; }
+.site-footer { background: #0d1d41; color: #c9d5ef; }
+.site-footer-inner { display: grid; grid-template-columns: 1.6fr repeat(3, 1fr); gap: 2rem; padding-block: clamp(2.5rem, 5vw, 4rem) 1.5rem; }
+.site-footer-brand { font: 800 clamp(1.8rem, 3vw, 2.6rem)/1 var(--font-display); letter-spacing: -.032em; color: #fff; }
+.site-footer nav { display: grid; align-content: start; }
+.site-footer nav strong { color: #fff; font-size: .95rem; margin-bottom: .3rem; }
+.site-footer a { min-height: 44px; display: inline-flex; align-items: center; justify-self: start; font-size: .95rem; }
+.site-footer a:hover { color: #fff; text-decoration: underline; text-underline-offset: .25rem; }
+.site-footer a:focus-visible { outline: 3px solid var(--signal); outline-offset: 2px; }
+.site-footer-legal { display: flex; flex-wrap: wrap; align-items: center; gap: 0 1.5rem; padding-block: .75rem 1.5rem; font-size: .88rem; }
+.site-footer-legal a { font-size: inherit; }
+@media (max-width: 760px) { .site-footer-inner { grid-template-columns: 1fr 1fr; } .site-footer-brand { grid-column: 1 / -1; } }
 .host-bot-policy { margin-top: 1rem; padding: 1rem 1.15rem; display: grid; gap: 0.75rem; }
 .host-bot-policy__head strong, .host-bot-policy__head small { display: block; }
 .host-bot-policy__head small { margin-top: 0.2rem; color: var(--muted); }

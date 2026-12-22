@@ -10,16 +10,16 @@ test.beforeEach(async ({ page, baseURL }) => {
   await installPublicCatalogFixture(page, baseURL!);
 });
 
-test('mobile library reaches real content before 700px with the counter disclosure', async ({ page }) => {
+test('mobile library reaches real content before 700px without the seeded play counter', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/explore', { waitUntil: 'networkidle' });
   const card = page.locator('.explore-quiz-card').first();
   await expect(card).toBeVisible();
   expect((await card.boundingBox())!.y).toBeLessThan(700);
-  // The disclosure stays, and it stays honest about what the counter means.
-  const note = page.locator('.explore-counter-note');
-  await expect(note).toBeVisible();
-  await expect(note).toContainText('not verified completions');
+  // The counter is seeded, so cards must not show it or imply popularity.
+  await expect(card).not.toContainText(/\bplays\b/i);
+  await expect(page.getByRole('button', { name: /Most Played/ })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Featured', exact: true })).toHaveAttribute('title', /not on verified popularity/);
 });
 
 test('a complete quiz and its actions fit a short phone', async ({page}) => {

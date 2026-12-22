@@ -8,12 +8,23 @@ import { usePathname, useRouter } from "next/navigation";
 import { useAuth } from "@/components/supabase-provider";
 import { supabase } from "@/lib/supabase/client";
 
+const NAV_ICONS = {
+  profile: <><circle cx="12" cy="8" r="4" /><path d="M4 21a8 8 0 0 1 16 0" /></>,
+  dashboard: <><rect x="3" y="3" width="8" height="8" rx="2" /><rect x="13" y="3" width="8" height="8" rx="2" /><rect x="3" y="13" width="8" height="8" rx="2" /><rect x="13" y="13" width="8" height="8" rx="2" /></>,
+  admin: <path d="M4 7h10M18 7h2M4 17h2M10 17h10M16 4v6M8 14v6" />,
+};
+
+function NavIcon({ name }: { name: keyof typeof NAV_ICONS }) {
+  return <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{NAV_ICONS[name]}</svg>;
+}
+
 export function Navigation() {
   const pathname = usePathname();
   const router = useRouter();
   const inGame = pathname.startsWith("/game/");
   const inSolo = pathname.startsWith("/solo/");
   const { user, loading } = useAuth();
+  const onStage = pathname === "/" || pathname === "/explore" || (pathname === "/host" && !user);
   const [menuOpen, setMenuOpen] = useState(false);
   const menuButton = useRef<HTMLButtonElement>(null);
   const menuDialog = useRef<HTMLDialogElement>(null);
@@ -62,7 +73,7 @@ export function Navigation() {
   return (
     <>
       <header
-        className={`nav-header${inGame || inSolo ? " nav-header--game" : ""}`}
+        className={`nav-header${inGame || inSolo ? " nav-header--game" : ""}${onStage ? " nav-header--stage" : ""}`}
         style={{
           boxShadow: scrolled ? "0 1px 8px rgba(15,23,42,0.06)" : "none",
           borderBottomColor: scrolled ? "var(--line)" : "transparent",
@@ -78,26 +89,21 @@ export function Navigation() {
           {inSolo && <span className="nav-game-label">Solo practice</span>}
           <nav className="nav-primary" aria-label="Primary navigation">
             <Link prefetch={false} href="/join" className={`nav-item ${pathname === "/join" ? "active" : ""}`}>
-              <span className="nav-symbol" aria-hidden="true">🎮</span>
               <span>Join</span>
             </Link>
             <Link prefetch={false} href="/host" className={`nav-item ${pathname === "/host" ? "active" : ""}`} aria-current={pathname === "/host" ? "page" : undefined}>
               <span>Host</span>
             </Link>
             <Link prefetch={false} href="/explore" onNavigate={onExploreNavigate} className={`nav-item ${pathname === "/explore" ? "active" : ""}`}>
-              <span className="nav-symbol" aria-hidden="true">🔍</span>
               <span>Explore</span>
             </Link>
             <Link prefetch={false} href="/study" className={`nav-item ${pathname === "/study" || pathname.startsWith("/study/") ? "active" : ""}`}>
-              <span className="nav-symbol" aria-hidden="true">📖</span>
               <span>Study</span>
             </Link>
             <Link prefetch={false} href="/leaderboard" className={`nav-item ${pathname === "/leaderboard" ? "active" : ""}`}>
-              <span className="nav-symbol" aria-hidden="true">🏆</span>
               <span>Ranks</span>
             </Link>
             <Link prefetch={false} href="/present" className={`nav-item ${pathname === "/present" || pathname.startsWith("/present/") ? "active" : ""}`}>
-              <span className="nav-symbol" aria-hidden="true">🎤</span>
               <span>Present</span>
             </Link>
             <Link prefetch={false} href="/create/activity" className={`nav-item nav-item-create ${pathname === "/create/activity" ? "active" : ""}`}>
@@ -112,15 +118,15 @@ export function Navigation() {
                 <>
                   <NotificationBell />
                   <Link prefetch={false} href="/profile" className="nav-icon-btn nav-profile-btn" aria-label="Profile" data-tooltip="Profile">
-                    <span>👤</span>
+                    <NavIcon name="profile" />
                     {needsProfile && <span className="nav-notification-dot" />}
                   </Link>
                   <Link prefetch={false} href="/dashboard" className="nav-icon-btn" aria-label="Dashboard" data-tooltip="Dashboard">
-                    <span>📚</span>
+                    <NavIcon name="dashboard" />
                   </Link>
                   {isAdmin && (
                     <Link prefetch={false} href="/admin" className="nav-icon-btn" aria-label="Admin" data-tooltip="Admin">
-                      <span>⚙️</span>
+                      <NavIcon name="admin" />
                     </Link>
                   )}
                   <button onClick={handleSignOut} className="nav-icon-btn" aria-label="Sign Out" data-tooltip="Sign Out" style={{ background: "none", border: "none", cursor: "pointer" }}>
@@ -128,7 +134,7 @@ export function Navigation() {
                   </button>
                 </>
               ) : (
-                <Link prefetch={false} href="/login" className="btn btn-sm" style={{ padding: "0.5rem 1rem", fontSize: "0.875rem" }}>
+                <Link prefetch={false} href="/login" className="btn nav-signin">
                   Sign In
                 </Link>
               )
@@ -155,24 +161,24 @@ export function Navigation() {
             <div className="mobile-links" style={{ padding: "1rem" }}>
               <Link prefetch={false} href="/join" className="mobile-link">Join with a PIN</Link>
               <Link prefetch={false} href="/host" className="mobile-link">Host a game</Link>
-              <Link prefetch={false} href="/explore" onNavigate={onExploreNavigate} className="mobile-link">🔍 Explore</Link>
-              <Link prefetch={false} href="/study" className="mobile-link">📖 Study</Link>
-              <Link prefetch={false} href="/leaderboard" className="mobile-link">🏆 Leaderboard</Link>
-              <Link prefetch={false} href="/friends" className="mobile-link">👥 Friends</Link>
-              <Link prefetch={false} href="/classrooms" className="mobile-link">🏫 Classrooms</Link>
-              <Link prefetch={false} href="/groups" className="mobile-link">🎯 Trivia Groups</Link>
-              <Link prefetch={false} href="/achievements" className="mobile-link">🏅 Achievements</Link>
-              <Link prefetch={false} href="/present" className="mobile-link">🎤 Present</Link>
-              <Link prefetch={false} href="/create/activity" className="mobile-link">✨ Create</Link>
+              <Link prefetch={false} href="/explore" onNavigate={onExploreNavigate} className="mobile-link">Explore</Link>
+              <Link prefetch={false} href="/study" className="mobile-link">Study</Link>
+              <Link prefetch={false} href="/leaderboard" className="mobile-link">Leaderboard</Link>
+              <Link prefetch={false} href="/friends" className="mobile-link">Friends</Link>
+              <Link prefetch={false} href="/classrooms" className="mobile-link">Classrooms</Link>
+              <Link prefetch={false} href="/groups" className="mobile-link">Trivia Groups</Link>
+              <Link prefetch={false} href="/achievements" className="mobile-link">Achievements</Link>
+              <Link prefetch={false} href="/present" className="mobile-link">Present</Link>
+              <Link prefetch={false} href="/create/activity" className="mobile-link">Create</Link>
               {user ? (
                 <>
-                  <Link prefetch={false} href="/profile" className="mobile-link">👤 Profile{needsProfile && " ⚠️"}</Link>
-                  <Link prefetch={false} href="/dashboard" className="mobile-link">📚 Dashboard</Link>
-                  {isAdmin && <Link prefetch={false} href="/admin" className="mobile-link">⚙️ Admin</Link>}
+                  <Link prefetch={false} href="/profile" className="mobile-link">Profile{needsProfile && " (finish setup)"}</Link>
+                  <Link prefetch={false} href="/dashboard" className="mobile-link">Dashboard</Link>
+                  {isAdmin && <Link prefetch={false} href="/admin" className="mobile-link">Admin</Link>}
                   <button onClick={handleSignOut} className="mobile-link" style={{ width: "100%", textAlign: "left", display: "flex", alignItems: "center", gap: "0.4rem" }}><SignOutIcon size={16} /> Sign Out</button>
                 </>
               ) : (
-                <Link prefetch={false} href="/login" className="mobile-link">🔑 Sign In</Link>
+                <Link prefetch={false} href="/login" className="mobile-link">Sign In</Link>
               )}
             </div>
           </div>

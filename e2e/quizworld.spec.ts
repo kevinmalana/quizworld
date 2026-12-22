@@ -81,7 +81,7 @@ test.describe('P0: Explore Page', () => {
 
   test('sort buttons work', async ({ page }) => {
     await page.goto('/explore');
-    await expect(page.locator('text=Most Played')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Featured', exact: true })).toBeVisible();
     await page.click('text=Newest');
     await expect(page.getByRole('heading', { level: 3 }).first()).toBeVisible();
   });
@@ -634,12 +634,12 @@ test.describe('Explore — pagination and creator levels', () => {
     expect(text?.trim()).not.toBe('Anonymous');
   });
 
-  test('explore shows creator level badge', async ({ page }) => {
+  test('explore cards state question count and offer host and solo play directly', async ({ page }) => {
     await page.goto('/explore');
-    await page.waitForSelector('.explore-quiz-creator-level', { timeout: 8000 });
-    const badge = page.locator('.explore-quiz-creator-level').first();
-    await expect(badge).toBeVisible();
-    await expect(badge).toContainText('Lv');
+    const card = page.locator('.explore-quiz-card').first();
+    await expect(card.locator('.explore-quiz-meta')).toContainText(/\d+ questions?/);
+    await expect(card.getByRole('link', { name: /^Host/ }).first()).toBeVisible();
+    await expect(card.getByRole('link', { name: /^Play solo/ }).first()).toBeVisible();
   });
 
   test('explore load more button appears when >24 quizzes exist', async ({ page }) => {

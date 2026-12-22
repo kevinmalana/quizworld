@@ -5,7 +5,6 @@ import { TopicPrint } from "@/components/shared/topic-print";
 import { notFound, redirect } from "next/navigation";
 import { createClient } from "@/utils/supabase/server";
 import { CATEGORY_EMOJIS } from "@/lib/shared";
-import { playCountTitle } from "@/lib/catalog-metrics";
 import { QuizDetailShareButton } from "./QuizDetailShareButton";
 import { QuizToPresentationButton } from "./QuizToPresentationButton";
 
@@ -19,7 +18,7 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
 const fetchQuizCached = cache(async (idOrSlug: string) => {
   const supabase = await createClient();
-  const select = "id, slug, title, category, plays, created_at, creator_id, questions(id, text, order_index)";
+  const select = "id, slug, title, category, created_at, creator_id, questions(id, text, order_index)";
   if (UUID_RE.test(idOrSlug)) {
     return supabase.from("quizzes").select(select).eq("id", idOrSlug).eq("is_public", true).is("archived_at", null).single();
   }
@@ -80,7 +79,7 @@ export default async function QuizDetailPage({ params }: PageProps) {
   const { data: profile } = quiz.creator_id
     ? await supabase
         .from("profiles")
-        .select("display_name, avatar, total_xp, username")
+        .select("display_name, avatar, username")
         .eq("id", quiz.creator_id)
         .single()
     : { data: null };
@@ -93,9 +92,6 @@ export default async function QuizDetailPage({ params }: PageProps) {
     (profile as { display_name?: string } | null)?.display_name || "Anonymous";
   const rawAvatar = (profile as { avatar?: string } | null)?.avatar || "👤";
   const creatorAvatar = rawAvatar;
-  const totalXp = (profile as { total_xp?: number } | null)?.total_xp ?? 0;
-  const creatorLevel = totalXp > 0 ? Math.floor(Math.sqrt(totalXp / 100)) : null;
-  const creatorLevelTitle = creatorLevel !== null && creatorLevel >= 10 ? "Expert" : creatorLevel !== null && creatorLevel >= 5 ? "Regular" : null;
   const creatorUsername =
     (profile as { username?: string } | null)?.username ?? null;
 
@@ -181,14 +177,8 @@ export default async function QuizDetailPage({ params }: PageProps) {
                     <span className="explore-quiz-creator-handle"> @{creatorUsername}</span>
                   )}
                 </span>
-                {creatorLevel !== null && (
-                  <span className="explore-quiz-creator-level" title={creatorLevelTitle ?? undefined}>
-                    Lv {creatorLevel}{creatorLevelTitle ? ` · ${creatorLevelTitle}` : ""}
-                  </span>
-                )}
               </div>
             </div>
-            <span title={playCountTitle(quiz.plays ?? 0)}>{(quiz.plays ?? 0).toLocaleString()} play{quiz.plays !== 1 ? "s" : ""}</span>
             {createdDate && <span>Added {createdDate}</span>}
           </div>
           <QuizToPresentationButton quizId={quiz.id as string} />

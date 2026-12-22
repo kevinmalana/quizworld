@@ -6,7 +6,7 @@ import { supabase } from "@/lib/supabase/client";
 
 import { CATEGORY_EMOJIS } from "@/lib/shared";
 import { canonicalizeCategory, catalogQuestionCount, formatCatalogCount, mergeCatalogPage, fetchCatalogPage, normalizeCatalogSearch, catalogCursorForRow, type CatalogRow, type CatalogSort } from "@/lib/catalog-discovery";
-import { formatPlayCount, playCountTitle, MOST_PLAYED_SORT_HINT, PLAY_COUNTER_PROVENANCE, PLAY_COUNTER_SUMMARY } from "@/lib/catalog-metrics";
+import { FEATURED_SORT_HINT } from "@/lib/catalog-metrics";
 import { ExploreQuizCard } from "@/components/explore/explore-quiz-card";
 import { type CategoryFamilyId } from "@/lib/category-families";
 import type { InitialExploreCatalog } from "@/lib/catalog-server";
@@ -17,11 +17,11 @@ const PAGE_SIZE = 24;
 
 type FailedCatalogRequest = { append: boolean; options: Parameters<typeof fetchCatalogPage>[1] };
 
-const SORT_OPTIONS: { value: CatalogSort; label: string; icon: string }[] = [
-  { value: "popular", label: "Most Played", icon: "🔥" },
-  { value: "newest", label: "Newest", icon: "✨" },
-  { value: "az", label: "A → Z", icon: "🔤" },
-  { value: "za", label: "Z → A", icon: "🔤" },
+const SORT_OPTIONS: { value: CatalogSort; label: string }[] = [
+  { value: "popular", label: "Featured" },
+  { value: "newest", label: "Newest" },
+  { value: "az", label: "A → Z" },
+  { value: "za", label: "Z → A" },
 ];
 
 type SuperCategory = {
@@ -154,7 +154,6 @@ function SurpriseModal({
         </button>
 
         <div style={{ textAlign: "center", marginBottom: "1.5rem" }}>
-          <div style={{ fontSize: "2.5rem", marginBottom: "0.5rem" }}>🎲</div>
           <p style={{ fontSize: "0.75rem", fontWeight: 700, color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.08em" }}>
             Surprise Quiz
           </p>
@@ -177,8 +176,7 @@ function SurpriseModal({
           </h3>
           <span className="tag" style={{ marginBottom: "0.75rem", display: "inline-block" }}>{quiz.category}</span>
           <div style={{ display: "flex", gap: "1rem", fontSize: "0.8125rem", color: "var(--muted)", flexWrap: "wrap" }}>
-            <span>📝 {catalogQuestionCount(quiz)} questions</span>
-            <span title={playCountTitle(quiz.plays)}>▶️ {formatPlayCount(quiz.plays)}</span>
+            <span>{catalogQuestionCount(quiz)} questions</span>
           </div>
         </div>
 
@@ -198,7 +196,7 @@ function SurpriseModal({
             className="btn btn-secondary"
             style={{ flex: 1 }}
           >
-            ⏭ Skip
+            Skip
           </button>
         </div>
       </div>
@@ -498,47 +496,48 @@ function ExplorePageContent({
         />
       )}
 
-      <div className="container explore-container">
-        {/* Hero section */}
+      <div className="explore-stage">
+        <div className="container">
         <section className="explore-hero">
           <h1 className="font-display home-hero-title">
             Discover Quizzes
           </h1>
 
           <div className="home-hero-actions">
-            <Link prefetch={false} href="/host" onNavigate={saveScrollBeforeNavigation} className="btn btn-secondary">Host a Game</Link>
-            <Link prefetch={false} href="/create" onNavigate={saveScrollBeforeNavigation} className="text-link">Create a Quiz</Link>
+            <Link prefetch={false} href="/host" onNavigate={saveScrollBeforeNavigation} className="explore-stage-link">Host a Game</Link>
+            <Link prefetch={false} href="/create" onNavigate={saveScrollBeforeNavigation} className="explore-stage-link">Create a Quiz</Link>
           </div>
         </section>
+          <div className="library-input">
+            <input
+              ref={searchInputRef}
+              type="search"
+              aria-label="Search public quizzes"
+              placeholder="Search titles or categories"
+              value={search}
+              onChange={(e) => changeFilters({ search: e.target.value })}
+              className="explore-search-input"
+            />
+            {search.length > 0 && <button type="button" className="btn btn-secondary explore-clear-search" onClick={() => { changeFilters({ search: "" }); searchInputRef.current?.focus(); }}>Clear search</button>}
+          </div>
+        </div>
+      </div>
 
-        {/* Search + Sort + Super-category filter */}
+      <div className="container explore-container">
+        {/* Sort + topic filter */}
         <section className="explore-controls" aria-label="Find your next round">
           <div className="explore-filter-col">
             <div className="explore-search-row">
-              <div className="library-input">
-                <input
-                  ref={searchInputRef}
-                  type="search"
-                  aria-label="Search public quizzes"
-                  placeholder="Search titles or categories"
-                  value={search}
-                  onChange={(e) => changeFilters({ search: e.target.value })}
-                  className="explore-search-input"
-                />
-                {search.length > 0 && <button type="button" className="btn btn-secondary explore-clear-search" onClick={() => { changeFilters({ search: "" }); searchInputRef.current?.focus(); }}>Clear search</button>}
-              </div>
-
               <div className="explore-sort-row" role="group" aria-label="Sort quizzes">
                 {SORT_OPTIONS.map((opt) => (
                   <button
                     key={opt.value}
                     onClick={() => changeFilters({ sort: opt.value })}
-                    title={opt.value === "popular" ? MOST_PLAYED_SORT_HINT : opt.label}
+                    title={opt.value === "popular" ? FEATURED_SORT_HINT : opt.label}
                     aria-pressed={sortMode === opt.value}
                     className={sortMode === opt.value ? "btn btn-pill explore-sort-btn is-active" : "btn btn-pill explore-sort-btn"}
                   >
-                    <span className="explore-sort-icon">{opt.icon}</span>
-                    <span>{opt.label}</span>
+                    {opt.label}
                   </button>
                 ))}
               </div>
@@ -550,19 +549,16 @@ function ExplorePageContent({
               <SuperCategorySelector activeCategory={activeCategory} onCategoryChange={category => changeFilters({ category })} />
             </details>
             <span className="explore-results-badge" role="status">{loading ? "Searching…" : fetchError && !failedRequest?.append ? "Search unavailable" : !totalCount ? "0 results" : catalogDescription}</span>
-            <p className="explore-counter-note" title={PLAY_COUNTER_PROVENANCE}>{PLAY_COUNTER_SUMMARY}</p>
           </div>
         </section>
 
         {/* Main content area */}
         {loading ? (
-          <div className="explore-status-panel explore-status-panel--loading">
-            <div className="explore-status-icon">📡</div>
-            <p className="font-600">Loading quizzes...</p>
+          <div className="grid-3 explore-skeletons" aria-label="Loading quizzes" aria-busy="true">
+            {Array.from({ length: 6 }, (_, index) => <div key={index} className="explore-skeleton" />)}
           </div>
         ) : fetchError && !failedRequest?.append ? (
           <div className="explore-status-panel">
-            <div className="explore-status-icon">⚠️</div>
             <h3 className="font-display explore-status-title">Could not load quizzes</h3>
             <p className="explore-status-text">{fetchError}</p>
             <button onClick={() => void fetchPage(false, failedRequest ?? undefined)} className="btn btn-primary mt-sm">
@@ -572,7 +568,6 @@ function ExplorePageContent({
         ) : quizzes.length === 0 ? (
           hasActiveFilter ? (
             <div className="explore-status-panel">
-              <div className="explore-status-icon">🔍</div>
               <h3 className="font-display explore-status-title">No quizzes match your search</h3>
               <p className="explore-status-text">
                 Try different keywords or remove the{activeCategory !== "All" ? " category filter" : " search"}.
@@ -588,7 +583,6 @@ function ExplorePageContent({
             </div>
           ) : (
             <div className="explore-status-panel">
-              <div className="explore-status-icon">📝</div>
               <h3 className="font-display explore-status-title">No public quizzes yet</h3>
               <p className="explore-status-text">Be the first to create and share a quiz!</p>
               <Link prefetch={false} href="/create" className="btn btn-primary mt-sm inline-flex">
@@ -636,7 +630,6 @@ function ExplorePageContent({
           aria-label="Surprise Me — pick a random quiz"
           title="Pick a random quiz"
         >
-          <span aria-hidden="true">🎲</span>
           <span className="explore-surprise-label">Surprise me</span>
         </button>
       )}

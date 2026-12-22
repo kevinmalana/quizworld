@@ -5,12 +5,10 @@ import Link from "next/link";
 import { TopicPrint } from "@/components/shared/topic-print";
 import { subjectFor } from "@/components/shared/subject-icon";
 import { catalogQuestionCount, type CatalogRow } from "@/lib/catalog-discovery";
-import { formatPlayCount, playCountTitle } from "@/lib/catalog-metrics";
 import type { ExploreCreator } from "@/lib/explore-creators";
-import { HostIcon } from "@/components/shared/host-icon";
 
 export function ExploreQuizCard({ quiz, creator, onNavigate }: {
-  quiz: CatalogRow & { question_count?: number };
+  quiz: Pick<CatalogRow, "id" | "title" | "category" | "questions"> & { slug: string | null; creator_id?: string | null; question_count?: number };
   creator?: ExploreCreator;
   onNavigate?: () => void;
 }) {
@@ -44,62 +42,36 @@ export function ExploreQuizCard({ quiz, creator, onNavigate }: {
     void doShare();
   }
 
+  const questionCount = catalogQuestionCount(quiz);
   return (
-    <div className={`card explore-quiz-card print-card subject-tone-${subjectFor(quiz.category).tone}`}>
+    <article className={`card explore-quiz-card print-card subject-tone-${subjectFor(quiz.category).tone}`}>
       <div className="print-cover"><TopicPrint category={quiz.category} title={quiz.title} id={quiz.id} /></div>
-      <span className="print-category">{quiz.category}</span>
-
-      <h3 className="font-display explore-quiz-title"><Link prefetch={false} href={`/quiz/${identifier}`} onNavigate={onNavigate}>{quiz.title}</Link></h3>
-
-      <div className="explore-quiz-creator" hidden={!creator && !!quiz.creator_id}>
-        {creator?.avatar.startsWith('http') ? (
-          <img src={creator.avatar} alt="" className="explore-quiz-creator-avatar" style={{ objectFit: 'cover' }} />
-        ) : (
-          <span className="explore-quiz-creator-avatar" aria-hidden="true">{creator?.avatar || ""}</span>
-        )}
-        <div className="explore-quiz-creator-info">
-          <span className="explore-quiz-creator-name">
-            {creator?.username ? (
-              <Link prefetch={false} href={`/u/${creator.username}`} onNavigate={onNavigate} style={{ color: "inherit", textDecoration: "none" }}>
-                {creator.name}
-              </Link>
-            ) : creator?.name ?? (quiz.creator_id ? null : "Anonymous")}
-          </span>
-          {creator && (
-            <span className="explore-quiz-creator-level" title={creator.levelTitle}>
-              Lv {creator.level} · {creator.levelTitle}
-            </span>
-          )}
-        </div>
+      <div className="print-body">
+        <p className="print-category">{quiz.category}</p>
+        <h3 className="font-display explore-quiz-title"><Link prefetch={false} href={`/quiz/${identifier}`} onNavigate={onNavigate}>{quiz.title}</Link></h3>
+        <p className="explore-quiz-meta">
+          <span>{questionCount} {questionCount === 1 ? "question" : "questions"}</span>
+          {(creator || !quiz.creator_id) && <span className="explore-quiz-creator-name">
+            {creator?.username
+              ? <>by <Link prefetch={false} href={`/u/${creator.username}`} onNavigate={onNavigate}>{creator.name}</Link></>
+              : creator ? `by ${creator.name}` : "Anonymous"}
+          </span>}
+        </p>
       </div>
-
-      <div className="explore-quiz-meta">
-        <span className="explore-quiz-meta-item">
-          <strong>{catalogQuestionCount(quiz)}</strong> {catalogQuestionCount(quiz) === 1 ? "question" : "questions"}
-        </span>
-        <span className="explore-quiz-meta-item" title={playCountTitle(quiz.plays)}>
-          {formatPlayCount(quiz.plays)}
-        </span>
-      </div>
-
       <div className="explore-quiz-actions">
-        <Link prefetch={false} href={`/host?quiz=${quiz.id}`} onNavigate={onNavigate} className="btn btn-primary btn-compact explore-quiz-action-host">
-          <HostIcon size={14} /> Host
-        </Link>
-        <Link prefetch={false} href={`/quiz/${identifier}`} onNavigate={onNavigate} className="btn btn-secondary btn-compact">
-          View details
-        </Link>
+        <Link prefetch={false} href={`/host?quiz=${quiz.id}`} onNavigate={onNavigate} className="btn btn-primary explore-quiz-action-host">Host</Link>
+        <Link prefetch={false} href={`/solo/${quiz.id}`} onNavigate={onNavigate} className="btn btn-secondary">Play solo</Link>
       </div>
       <details className="explore-quiz-options">
         <summary>More options</summary>
         <div className="explore-quiz-secondary-actions">
-          <Link prefetch={false} href={`/solo/${quiz.id}`} onNavigate={onNavigate} className="btn btn-secondary btn-compact">Play solo</Link>
+          <Link prefetch={false} href={`/quiz/${identifier}`} onNavigate={onNavigate} className="btn btn-secondary btn-compact">View details</Link>
           <Link prefetch={false} href={`/study/${identifier}`} onNavigate={onNavigate} className="btn btn-secondary btn-compact">Study</Link>
           <button onClick={handleShare} className="btn btn-secondary btn-compact" title={shareCopied ? "Link copied!" : "Share quiz link"}>
             {shareCopied ? "Copied" : "Share"}
           </button>
         </div>
       </details>
-    </div>
+    </article>
   );
 }
