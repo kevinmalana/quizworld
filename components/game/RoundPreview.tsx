@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AnswerShape, ANSWER_SHAPES } from "./AnswerShape";
 
 const ROUNDS = [
@@ -35,12 +35,19 @@ export function RoundPreview() {
   const [choice, setChoice] = useState<string | null>(null);
   const firstAnswer = useRef<HTMLButtonElement>(null);
   const replay = useRef<HTMLButtonElement>(null);
+  const pendingFocusFirst = useRef(false);
   const { image, alt, question, answers, answer, fact } = ROUNDS[round];
 
+  useEffect(() => {
+    if (!pendingFocusFirst.current || choice !== null) return;
+    pendingFocusFirst.current = false;
+    firstAnswer.current?.focus({ preventScroll: true });
+  }, [round, choice]);
+
   function show(next: number) {
+    pendingFocusFirst.current = true;
     setChoice(null);
     setRound(next);
-    firstAnswer.current?.focus({ preventScroll: true });
   }
 
   return <section className="picture-round" aria-label="Picture round">

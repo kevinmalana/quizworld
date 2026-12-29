@@ -6,7 +6,7 @@ import { createClient as createAnonClient } from "@supabase/supabase-js";
 import { ExploreQuizCard } from "@/components/explore/explore-quiz-card";
 import { subjectFor } from "@/components/shared/subject-icon";
 import { TopicPrint } from "@/components/shared/topic-print";
-import { canonicalizeCategory, categoryVariants } from "@/lib/catalog-discovery";
+import { canonicalizeCategory, categoryOrFilter } from "@/lib/catalog-discovery";
 import { CANONICAL_SLUG_OVERRIDES, SLUG_TO_CATEGORY } from "@/lib/category-slugs";
 import { fetchExploreCreators } from "@/lib/explore-creators";
 import "@/styles/explore.css";
@@ -25,11 +25,10 @@ const fetchCategoryQuizzes = cache(async (categoryName: string) => {
   const supabase = createAnonClient(url, anonKey, {
     auth: { autoRefreshToken: false, detectSessionInUrl: false, persistSession: false },
   });
-  const variants = categoryVariants(categoryName);
   const { data: quizzes, count, error } = await supabase
     .from("quizzes")
     .select("id, slug, title, category, creator_id, questions(id)", { count: "exact" })
-    .in("category", variants)
+    .or(categoryOrFilter(categoryName))
     .eq("is_public", true)
     .is("archived_at", null)
     .order("plays", { ascending: false })
@@ -98,12 +97,12 @@ export default async function CategoryPage({ params }: PageProps) {
           </div>
         </div>
         <div className={`print-cover subject-tone-${subjectFor(categoryName).tone}`}>
-          <TopicPrint category={categoryName} title={categoryName} id="0" priority />
+          <TopicPrint category={categoryName} title={categoryName} id="1" priority />
         </div>
       </header>
 
       {items.length > 0 && <div className="grid-3 print-grid">
-        {items.map((quiz) => <ExploreQuizCard key={quiz.id} quiz={quiz} creator={creators.get(quiz.creator_id)} />)}
+        {items.map((quiz, index) => <ExploreQuizCard key={quiz.id} quiz={quiz} creator={creators.get(quiz.creator_id)} priority={index < 3} />)}
       </div>}
 
       <div className="topic-more">

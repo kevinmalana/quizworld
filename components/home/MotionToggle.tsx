@@ -6,7 +6,7 @@ import { useState } from "react";
 export function MotionToggle() {
   const [paused, setPaused] = useState(false);
   return (
-    <button type="button" className="motion-toggle" aria-pressed={paused} onClick={(event) => {
+    <button type="button" className="motion-toggle" onClick={(event) => {
       const next = !paused;
       setPaused(next);
       event.currentTarget.closest(".home-root")?.toggleAttribute("data-motion-paused", next);

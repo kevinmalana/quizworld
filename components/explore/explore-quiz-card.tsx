@@ -7,10 +7,11 @@ import { subjectFor } from "@/components/shared/subject-icon";
 import { catalogQuestionCount, type CatalogRow } from "@/lib/catalog-discovery";
 import type { ExploreCreator } from "@/lib/explore-creators";
 
-export function ExploreQuizCard({ quiz, creator, onNavigate }: {
+export function ExploreQuizCard({ quiz, creator, onNavigate, priority = false }: {
   quiz: Pick<CatalogRow, "id" | "title" | "category" | "questions"> & { slug: string | null; creator_id?: string | null; question_count?: number };
   creator?: ExploreCreator;
   onNavigate?: () => void;
+  priority?: boolean;
 }) {
   const identifier = quiz.slug || quiz.id;
   const [shareCopied, setShareCopied] = useState(false);
@@ -45,7 +46,7 @@ export function ExploreQuizCard({ quiz, creator, onNavigate }: {
   const questionCount = catalogQuestionCount(quiz);
   return (
     <article className={`card explore-quiz-card print-card subject-tone-${subjectFor(quiz.category).tone}`}>
-      <div className="print-cover"><TopicPrint category={quiz.category} title={quiz.title} id={quiz.id} /></div>
+      <div className="print-cover"><TopicPrint category={quiz.category} title={quiz.title} id={quiz.id} priority={priority} /></div>
       <div className="print-body">
         <p className="print-category">{quiz.category}</p>
         <h3 className="font-display explore-quiz-title"><Link prefetch={false} href={`/quiz/${identifier}`} onNavigate={onNavigate}>{quiz.title}</Link></h3>

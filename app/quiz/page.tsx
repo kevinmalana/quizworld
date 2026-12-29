@@ -82,11 +82,11 @@ export default async function QuizLandingPage() {
             <Link prefetch={false} href="/join" className="btn btn-secondary btn-lg">Join with a PIN</Link>
           </div>
         </div>
-        <div className="print-cover"><img className="topic-print" src="/prints/general.webp" alt="" width="720" height="427" /></div>
+        <div className="print-cover"><img className="topic-print" src="/prints/general.webp" alt="" width="720" height="427" fetchPriority="high" /></div>
       </header>
 
       {quizzes.length > 0 && <div className="grid-3 print-grid">
-        {quizzes.map((quiz) => <ExploreQuizCard key={quiz.id} quiz={quiz} />)}
+        {quizzes.map((quiz, index) => <ExploreQuizCard key={quiz.id} quiz={quiz} priority={index < 3} />)}
       </div>}
 
       <div className="topic-more">

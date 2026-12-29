@@ -119,7 +119,7 @@
 .print-library .explore-controls { border: 0; padding: 0; margin-bottom: 1rem; }
 .print-library .explore-filter-col { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: .25rem 1rem; }
 .print-library .explore-search-row { display: block; min-width: 0; }
-.print-library .explore-sort-row { display: flex; flex-wrap: nowrap; gap: .3rem; }
+.print-library .explore-sort-row { display: flex; flex-wrap: wrap; gap: .3rem; }
 .print-library .explore-sort-btn { min-height: 44px; padding: .5rem 1rem; border: 0; border-radius: 12px; background: none; color: var(--muted); font-size: .95rem; box-shadow: none; }
 .print-library .explore-sort-btn:hover { color: var(--ink); background: var(--bg-subtle); }
 .print-library .explore-sort-btn.is-active { background: var(--ink); color: #fff; }

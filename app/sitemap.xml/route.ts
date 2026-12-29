@@ -18,17 +18,54 @@ const STATIC_PAGES = [
 
 type SitemapQuiz = { id: string; slug: string | null; category: string | null };
 
+const PAGE_SIZE = 1000;
+const MAX_SITEMAP_QUIZZES = 20000;
+
+function escapeXml(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&apos;");
+}
+
 /** Null means the catalogue could not be read, which is not the same as empty. */
 async function fetchPublicQuizzes(): Promise<SitemapQuiz[] | null> {
-  const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "";
+  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  if (!supabaseUrl || !key) {
+    console.error("[sitemap] Supabase environment variables are missing");
+    return null;
+  }
+
+  const all: SitemapQuiz[] = [];
   try {
     // `quizzes` has no updated_at column: requesting one fails the whole read.
-    const res = await fetch(
-      `${process.env.NEXT_PUBLIC_SUPABASE_URL}/rest/v1/quizzes?is_public=eq.true&archived_at=is.null&select=id,slug,category&order=id.asc`,
-      { headers: { apikey: key, Authorization: `Bearer ${key}` }, next: { revalidate: 3600 } },
-    );
-    if (res.ok) return (await res.json()) as SitemapQuiz[];
-    console.error(`[sitemap] quiz catalogue read failed with status ${res.status}`);
+    // Paginate in 1,000-row chunks so Supabase's PostgREST max-rows limit never truncates the sitemap.
+    for (let offset = 0; offset < MAX_SITEMAP_QUIZZES; offset += PAGE_SIZE) {
+      const res = await fetch(
+        `${supabaseUrl}/rest/v1/quizzes?is_public=eq.true&archived_at=is.null&select=id,slug,category&order=id.asc`,
+        {
+          headers: {
+            apikey: key,
+            Authorization: `Bearer ${key}`,
+            "Range-Unit": "items",
+            Range: `${offset}-${offset + PAGE_SIZE - 1}`,
+          },
+          next: { revalidate: 3600 },
+        },
+      );
+      if (res.status === 416 && offset > 0) break;
+      if (!res.ok) {
+        console.error(`[sitemap] quiz catalogue read failed with status ${res.status}`);
+        return null;
+      }
+      const batch = (await res.json()) as SitemapQuiz[];
+      all.push(...batch);
+      if (batch.length < PAGE_SIZE) break;
+    }
+    return all;
   } catch {
     console.error("[sitemap] quiz catalogue read failed");
   }
@@ -44,15 +81,18 @@ export async function GET() {
   const pages = [
     ...STATIC_PAGES,
     ...categorySlugs.map((slug) => ({ path: `/explore/${slug}`, priority: "0.8", changefreq: "weekly" })),
-    ...(quizzes ?? []).flatMap((quiz) => ["quiz", "study"].map((kind) => (
-      { path: `/${kind}/${encodeURIComponent(quiz.slug || quiz.id)}`, priority: "0.8", changefreq: "weekly" }
-    ))),
+    ...(quizzes ?? []).flatMap((quiz) => {
+      const identifier = quiz.slug?.trim() || quiz.id;
+      return ["quiz", "study"].map((kind) => (
+        { path: `/${kind}/${encodeURIComponent(identifier)}`, priority: "0.8", changefreq: "weekly" }
+      ));
+    }),
   ];
 
   const sitemap = `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
 ${pages.map((page) => `  <url>
-    <loc>${BASE_URL}${page.path}</loc>
+    <loc>${escapeXml(`${BASE_URL}${page.path}`)}</loc>
     <changefreq>${page.changefreq}</changefreq>
     <priority>${page.priority}</priority>
   </url>`).join("\n")}
@@ -60,7 +100,7 @@ ${pages.map((page) => `  <url>
 
   return new NextResponse(sitemap, {
     headers: {
-      "Content-Type": "application/xml",
+      "Content-Type": "application/xml; charset=utf-8",
       // Do not let a failed read replace the full sitemap for an hour.
       "Cache-Control": quizzes ? "public, max-age=3600, s-maxage=3600" : "no-store",
     },

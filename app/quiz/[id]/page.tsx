@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { cache } from "react";
 import Link from "next/link";
 import { TopicPrint } from "@/components/shared/topic-print";
+import { subjectFor } from "@/components/shared/subject-icon";
 import { notFound, redirect } from "next/navigation";
 import { createClient } from "@/utils/supabase/server";
 import { CATEGORY_EMOJIS } from "@/lib/shared";
@@ -140,7 +141,7 @@ export default async function QuizDetailPage({ params }: PageProps) {
         <QuizDetailShareButton quizUrl={quizUrl} quizTitle={quiz.title as string} />
       </div>
       <div className="quiz-detail-layout">
-        <div className="quiz-detail-overview">
+        <div className={`quiz-detail-overview subject-tone-${subjectFor(quiz.category).tone}`}>
           <div className="print-cover">
             <TopicPrint category={quiz.category} title={quiz.title} id={quiz.id} priority />
           </div>

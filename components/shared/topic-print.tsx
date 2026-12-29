@@ -27,6 +27,6 @@ export function TopicPrint({ category, title, id, priority = false }: {
   if (print && alternates[print] && parseInt(id[0], 16) % 2 === 0) print = alternates[print];
   if (/\bsocial media\b/i.test(title)) print = "social";
   return print ? <img className="topic-print" src={`/prints/${print}.webp`} alt=""
-    width="720" height="427" loading={priority ? "eager" : "lazy"} />
+    width="720" height="427" loading={priority ? "eager" : "lazy"} fetchPriority={priority ? "high" : undefined} />
     : <SubjectIcon category={category} size="lg" />;
 }

@@ -17,10 +17,10 @@ export function normalizePostLoginRedirect(value: string | null | undefined, fal
   }
 }
 
-export function rememberPostLoginRedirect(storage: RedirectStorage, next: string): string {
+export function rememberPostLoginRedirect(storage: RedirectStorage | null, next: string): string {
   const normalized = normalizePostLoginRedirect(next);
   try {
-    storage.setItem(REDIRECT_KEY, normalized);
+    storage?.setItem(REDIRECT_KEY, normalized);
   } catch {
     // Storage may be unavailable or restricted; callers still carry `next` in the URL.
   }
@@ -61,7 +61,7 @@ export function peekPostLoginRedirect(storage: Pick<RedirectStorage, "getItem">,
 }
 
 export function prepareHostLogin(
-  storage: RedirectStorage,
+  storage: RedirectStorage | null,
   quizId: string | null,
   mode?: string | null,
 ): string {
