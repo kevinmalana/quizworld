@@ -337,7 +337,11 @@ function HostSetup({ user, preSelectedId, requestedMode }: { user: ReturnType<ty
             {preSelectedId && <p className="entry-selection" role="status">Your quiz choice will follow you after sign-in.</p>}
             <div className="host-entry-actions">
               <button
-                onClick={() => { router.push(prepareHostLogin(sessionStorage, preSelectedId, requestedMode)); }}
+                onClick={() => {
+                  let storage: Storage | null = null;
+                  try { storage = window.sessionStorage; } catch { storage = null; }
+                  router.push(prepareHostLogin(storage, preSelectedId, requestedMode));
+                }}
                 className="btn btn-lg host-entry-primary"
               >Sign In to Host</button>
               <Link href="/explore" className="btn btn-lg host-entry-secondary">Browse Quizzes First</Link>

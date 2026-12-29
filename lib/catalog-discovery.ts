@@ -37,7 +37,7 @@ export async function fetchCatalogPage(client: SupabaseClient, options: {
     const searchFilter = catalogSearchFilter(search);
     if (searchFilter) query = query.or(searchFilter);
     if (normalizeCatalogSearch(category) !== "all") {
-      query = query.or(categoryVariants(category).map(value => `category.ilike.${postgrestQuoted(literalLike(value))}`).join(","));
+      query = query.or(categoryOrFilter(category));
     }
     return query;
   };
@@ -101,6 +101,13 @@ export function canonicalizeCategory(category: string | null | undefined): strin
 export function categoryVariants(category: string): string[] {
   const canonical = canonicalizeCategory(category);
   return CATEGORY_ALIASES[canonical] ?? [canonical];
+}
+
+/** Case-insensitive PostgREST OR filter matching a category and its legacy aliases. */
+export function categoryOrFilter(category: string): string {
+  return categoryVariants(category)
+    .map((value) => `category.ilike.${postgrestQuoted(literalLike(value))}`)
+    .join(",");
 }
 
 export function catalogCategoryHref(category: string): string {

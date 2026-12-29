@@ -5,6 +5,7 @@ export type ExploreCreator = { name: string; username: string; avatar: string; l
 
 export async function fetchExploreCreators(client: SupabaseClient, ids: string[]): Promise<Map<string, ExploreCreator>> {
   const creators = new Map<string, ExploreCreator>();
+  if (ids.length === 0) return creators;
   const requested = new Set(ids);
   try {
     const { data, error } = await client.from("profiles").select("id, username, display_name, avatar, total_xp").in("id", ids);

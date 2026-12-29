@@ -596,8 +596,8 @@ function ExplorePageContent({
             <section className="explore-results" aria-label="Quiz results">
               <header className="explore-results-heading visually-hidden"><h2 className="font-display">{hasActiveFilter ? "Search Results" : "All Quizzes"}</h2></header>
               <div className="grid-3">
-                {quizzes.map((q) => (
-                  <ExploreQuizCard key={q.id} quiz={q} creator={creators.get(q.creator_id)} onNavigate={saveScrollBeforeNavigation} />
+                {quizzes.map((q, index) => (
+                  <ExploreQuizCard key={q.id} quiz={q} creator={creators.get(q.creator_id)} onNavigate={saveScrollBeforeNavigation} priority={index < 3} />
                 ))}
               </div>
               {failedRequest?.append && (

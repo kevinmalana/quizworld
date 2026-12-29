@@ -215,6 +215,10 @@
   font-size: 0.875rem;
 }
 
+.ai-hub-discovery-links a {
+  gap: 0.35rem;
+}
+
 @media (max-width: 820px) {
   .ai-hub-grid,
   .ai-hub-tools-list {

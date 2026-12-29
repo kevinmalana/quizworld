@@ -13,6 +13,7 @@
 .stage-globe { position: absolute; z-index: -1; left: calc(50% + min(24vw, 345px)); top: 50%; width: clamp(1000px, 93vw, 1400px); transform: translate(-50%, -50%); overflow: visible; }
 .globe-body { fill: #6f93ff2b; stroke: #ffffff8c; stroke-width: 1.5; }
 .globe-line { fill: none; stroke: #ffffff47; stroke-width: 1.25; vector-effect: non-scaling-stroke; }
+.globe-meridian { vector-effect: none; }
 .orbit-shape { stroke: var(--night); stroke-width: 3; }
 .orbit-shape--triangle { fill: #ff5577; } .orbit-shape--diamond { fill: #7f9bff; }
 .orbit-shape--circle { fill: var(--play-amber); } .orbit-shape--square { fill: #35c48d; }
@@ -37,8 +38,9 @@
 .home-cta--host { background: var(--signal); border-color: var(--signal); color: var(--ink); }
 .home-cta--host:hover { background: #ebff99; border-color: #ebff99; }
 .home-stage :is(a, .motion-toggle):focus-visible { outline: 3px solid var(--signal); outline-offset: 4px; }
-.motion-toggle { position: absolute; right: 1rem; bottom: .75rem; min-height: 44px; padding: 0 .75rem; background: none; border: 0; color: var(--night-soft); font-size: .8rem; font-weight: 600; cursor: pointer; }
+.motion-toggle { position: absolute; right: 1rem; bottom: .75rem; min-height: 44px; padding: 0 .9rem; border-radius: 999px; background: #0d1d41cc; border: 0; color: var(--night-soft); font-size: .8rem; font-weight: 600; cursor: pointer; }
 .motion-toggle:hover { color: #fff; text-decoration: underline; }
+@media (prefers-reduced-motion: reduce) { .motion-toggle { display: none; } }
 
 /* Playable card */
 .picture-round { border-radius: 28px; overflow: hidden; background: #fffdf6; color: var(--ink); box-shadow: 0 36px 80px #040b2080; transform: rotate(1.4deg); }
@@ -58,7 +60,7 @@
 .picture-mark { font-size: 1.25rem; line-height: 1; }
 .picture-feedback { scroll-margin-block: 1rem; display: flex; flex-wrap: wrap; align-items: center; gap: .1rem .9rem; min-height: 56px; padding-top: .4rem; font-size: .92rem; line-height: 1.4; }
 .picture-feedback p:not(:empty) { flex: 1 1 11rem; }
-.picture-feedback p:empty { display: none; }
+.picture-feedback p:empty { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .picture-hint { color: var(--muted); font-weight: 600; }
 .picture-feedback button { min-height: 44px; border: 0; background: none; color: var(--ink); font-weight: 800; cursor: pointer; text-decoration: underline; text-underline-offset: .2rem; }
 .picture-feedback .picture-next { padding-inline: 1rem; border-radius: 11px; background: var(--ink); color: #fff; text-decoration: none; }
@@ -74,7 +76,7 @@
 .home-room li span { color: var(--muted); }
 .room-scene { position: relative; padding-bottom: 6.5rem; }
 .room-screen { overflow: hidden; padding: .9rem; border-radius: 26px; background: var(--night); color: #fff; box-shadow: 0 40px 80px #0d1d4138; }
-.room-screen img { display: block; width: 100%; height: clamp(130px, 17vw, 240px); object-fit: cover; border-radius: 16px; }
+.room-screen img { display: block; width: 100%; height: clamp(130px, 17vw, 240px); object-fit: cover; border-radius: 16px; background: var(--night); }
 .room-screen p { padding: 1.1rem .4rem .9rem; font-size: clamp(1.25rem, 2.3vw, 2.05rem); font-weight: 800; line-height: 1.08; letter-spacing: -.03em; }
 .room-answers { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; padding-bottom: 6.2rem; }
 .room-answer { display: flex; align-items: center; gap: .6rem; padding: .75rem .9rem; border-radius: 12px; background: var(--tile); color: var(--tile-ink); font-weight: 800; }
@@ -83,8 +85,11 @@
 .room-phone:nth-child(2) { translate: 0 14px; }
 .room-phone i { display: grid; place-items: center; border-radius: 9px; background: var(--tile); color: var(--tile-ink); }
 .room-answer:not(.is-right) { opacity: .32; }
-.room-answer.is-right { outline: 4px solid var(--signal); }
+.room-answer.is-right { position: relative; }
+.room-answer.is-right::after { content: ""; position: absolute; inset: -4px; border-radius: 14px; border: 4px solid var(--signal); pointer-events: none; opacity: 1; }
 .room-phone i:not(.is-tapped) { opacity: .32; }
+.room-phone i.is-tapped { position: relative; }
+.room-phone i.is-tapped::after { content: ""; position: absolute; inset: -3px; border-radius: 11px; border: 3px solid var(--ink); pointer-events: none; opacity: 1; }
 
 /* Navigation as a question */
 .home-players { background: var(--signal); color: var(--ink); padding-block: clamp(3.5rem, 7vw, 6.5rem); }
@@ -129,12 +134,16 @@
   .picture-answers button[data-result=correct] { animation: confirm-answer .32s ease-out; }
   .picture-art img { animation: art-in .45s ease-out; }
   .room-answer:not(.is-right) { animation: room-dim 9s infinite; }
-  .room-answer.is-right { animation: room-right 9s infinite; }
+  .room-answer.is-right { animation: room-right-scale 9s infinite; }
+  .room-answer.is-right::after { animation: room-right-ring 9s infinite; }
   .room-phone i:not(.is-tapped) { animation: room-dim 9s infinite; }
-  .room-phone i.is-tapped { animation: room-tap-0 9s infinite; }
-  .room-phone i.tap-1 { animation-name: room-tap-1; }
-  .room-phone i.tap-2 { animation-name: room-tap-2; }
-  .home-root[data-motion-paused] :is(.globe-meridian, .orbit-x, .orbit-y, .room-answer, .room-phone i) { animation-play-state: paused; }
+  .room-phone i.is-tapped { animation: room-tap-scale-0 9s infinite; }
+  .room-phone i.is-tapped::after { animation: room-tap-ring-0 9s infinite; }
+  .room-phone i.tap-1 { animation-name: room-tap-scale-1; }
+  .room-phone i.tap-1::after { animation-name: room-tap-ring-1; }
+  .room-phone i.tap-2 { animation-name: room-tap-scale-2; }
+  .room-phone i.tap-2::after { animation-name: room-tap-ring-2; }
+  .home-root[data-motion-paused] :is(.globe-meridian, .orbit-x, .orbit-y, .room-answer, .room-answer::after, .room-phone i, .room-phone i::after) { animation-play-state: paused; }
 }
 @keyframes globe-turn { from { transform: scaleX(1); } to { transform: scaleX(-1); } }
 @keyframes orbit-x { from { transform: translateX(-272px); } to { transform: translateX(272px); } }
@@ -142,10 +151,14 @@
 @keyframes confirm-answer { 45% { transform: scale(1.05); } }
 @keyframes art-in { from { opacity: 0; } }
 @keyframes room-dim { 0%, 58% { opacity: 1; } 63%, 93% { opacity: .32; } 100% { opacity: 1; } }
-@keyframes room-right { 0%, 58% { outline-color: transparent; transform: none; } 63% { outline-color: var(--signal); transform: scale(1.05); } 67%, 93% { outline-color: var(--signal); transform: none; } 100% { outline-color: transparent; } }
-@keyframes room-tap-0 { 0%, 18% { transform: none; box-shadow: none; } 21% { transform: scale(.82); } 25%, 93% { transform: none; box-shadow: 0 0 0 3px var(--ink); } 100% { box-shadow: none; } }
-@keyframes room-tap-1 { 0%, 30% { transform: none; box-shadow: none; } 33% { transform: scale(.82); } 37%, 93% { transform: none; box-shadow: 0 0 0 3px var(--ink); } 100% { box-shadow: none; } }
-@keyframes room-tap-2 { 0%, 41% { transform: none; box-shadow: none; } 44% { transform: scale(.82); } 48%, 93% { transform: none; box-shadow: 0 0 0 3px var(--ink); } 100% { box-shadow: none; } }
+@keyframes room-right-scale { 0%, 58% { transform: none; } 63% { transform: scale(1.05); } 67%, 100% { transform: none; } }
+@keyframes room-right-ring { 0%, 58% { opacity: 0; } 63%, 93% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes room-tap-scale-0 { 0%, 18% { transform: none; } 21% { transform: scale(.82); } 25%, 100% { transform: none; } }
+@keyframes room-tap-ring-0 { 0%, 21% { opacity: 0; } 25%, 93% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes room-tap-scale-1 { 0%, 30% { transform: none; } 33% { transform: scale(.82); } 37%, 100% { transform: none; } }
+@keyframes room-tap-ring-1 { 0%, 33% { opacity: 0; } 37%, 93% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes room-tap-scale-2 { 0%, 41% { transform: none; } 44% { transform: scale(.82); } 48%, 100% { transform: none; } }
+@keyframes room-tap-ring-2 { 0%, 44% { opacity: 0; } 48%, 93% { opacity: 1; } 100% { opacity: 0; } }
 
 @media (max-width: 960px) {
   .home-hero, .home-room { grid-template-columns: minmax(0, 1fr); }

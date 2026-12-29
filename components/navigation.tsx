@@ -24,7 +24,7 @@ export function Navigation() {
   const inGame = pathname.startsWith("/game/");
   const inSolo = pathname.startsWith("/solo/");
   const { user, loading } = useAuth();
-  const onStage = pathname === "/" || pathname === "/explore" || (pathname === "/host" && !user);
+  const onStage = pathname === "/" || pathname === "/explore" || (pathname === "/host" && !loading && !user);
   const [menuOpen, setMenuOpen] = useState(false);
   const menuButton = useRef<HTMLButtonElement>(null);
   const menuDialog = useRef<HTMLDialogElement>(null);
